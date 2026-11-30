@@ -1,0 +1,2325 @@
+<!DOCTYPE html>
+<html lang="en"><head><link rel="manifest" href="manifest.json">
+<script>
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('sw.js');
+  }
+</script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+  (function() {
+    const firebaseConfig = {
+      apiKey: "AIzaSyCGGU48J0HrQmye4ZXHKLnjsM1sp41Jk4M",
+      authDomain: "srishti-satva.firebaseapp.com",
+      projectId: "srishti-satva",
+      storageBucket: "srishti-satva.firebasestorage.app",
+      messagingSenderId: "279148829013",
+      appId: "1:279148829013:web:2343c31025de07a58377dc",
+      measurementId: "G-2TEXEGC33W"
+    };
+    if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+    const docRef = db.collection('srishti_satva_clinic').doc('shared_data');
+    const deviceId = 'dev_' + Math.random().toString(36).slice(2);
+    let isSyncing = false;
+    let syncTimer = null;
+
+    function pushToCloud() {
+      if (isSyncing) return;
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => {
+        const snapshot = {};
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          snapshot[k] = localStorage.getItem(k);
+        }
+        docRef.set({ data: JSON.stringify(snapshot), updatedBy: deviceId, updatedAt: Date.now() });
+      }, 500);
+    }
+
+    const origSet = localStorage.setItem.bind(localStorage);
+    const origRemove = localStorage.removeItem.bind(localStorage);
+    localStorage.setItem = function(k, v) { origSet(k, v); pushToCloud(); };
+    localStorage.removeItem = function(k) { origRemove(k); pushToCloud(); };
+
+    docRef.onSnapshot((doc) => {
+      if (!doc.exists) { pushToCloud(); return; }
+      const remote = doc.data();
+      if (!remote || !remote.data || remote.updatedBy === deviceId) return;
+      const remoteObj = JSON.parse(remote.data);
+      let changed = false;
+      isSyncing = true;
+      Object.keys(remoteObj).forEach((k) => {
+        if (localStorage.getItem(k) !== remoteObj[k]) {
+          origSet(k, remoteObj[k]);
+          changed = true;
+        }
+      });
+      isSyncing = false;
+      if (changed) location.reload();
+    });
+  })();
+</script>
+
+
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>Srishti Satva Clinic — Management System</title>
+  <meta name="theme-color" content="#0d3322">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Srishti Satva">
+  <style>
+    :root {
+      --forest-900: #0d3322;
+      --forest-800: #12462f;
+      --forest-700: #17583b;
+      --forest-600: #1f6e4a;
+      --forest-100: #e6f4ec;
+      --ivory-50: #fdfcf9;
+      --ivory-100: #f8f5ee;
+      --ivory-200: #ebe4d5;
+      --ivory-300: #dcd2be;
+      --amber-600: #d97706;
+      --amber-700: #b45309;
+      --amber-100: #fef3c7;
+      --orange-600: #ea580c;
+      --red-600: #dc2626;
+      --red-100: #fee2e2;
+      --text-main: #15251d;
+      --text-muted: #5c6b63;
+      --white: #ffffff;
+      --radius: 14px;
+      --shadow: 0 2px 10px rgba(13, 51, 34, 0.06);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      background-color: var(--ivory-100);
+      color: var(--text-main);
+      line-height: 1.45;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Sidebar & Backdrop */
+    .sidebar-backdrop {
+      position: fixed; inset: 0; background: rgba(13, 51, 34, 0.45);
+      z-index: 40; display: none;
+    }
+    .sidebar-backdrop.open { display: block; }
+
+    .sidebar {
+      position: fixed; top: 0; bottom: 0; left: 0; width: 268px;
+      background: var(--forest-900); color: #fff; z-index: 50;
+      display: flex; flex-direction: column;
+      transform: translateX(-100%); transition: transform 0.22s ease;
+      box-shadow: 6px 0 24px rgba(0, 0, 0, 0.22);
+    }
+    .sidebar.open { transform: translateX(0); }
+
+    .sidebar-head {
+      padding: 16px; border-bottom: 1px solid rgba(255,255,255,0.12);
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .brand-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand-badge {
+      width: 40px; height: 40px; border-radius: 11px;
+      background: var(--amber-100); color: var(--forest-900);
+      display: flex; align-items: center; justify-content: center;
+      font-size: 20px; font-weight: 800; flex-shrink: 0;
+      border: 1px solid #f59e0b;
+    }
+    .sidebar-title { font-size: 14px; font-weight: 800; color: #fef3c7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sidebar-sub { font-size: 11px; color: #a7f3d0; }
+
+    .sidebar-nav { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+    .nav-btn {
+      width: 100%; border: none; background: transparent; color: #d1fae5;
+      padding: 11px 12px; border-radius: 11px; font-size: 13px; font-weight: 600;
+      display: flex; align-items: center; justify-content: space-between;
+      cursor: pointer; text-align: left; transition: background 0.15s;
+    }
+    .nav-btn:hover { background: var(--forest-800); }
+    .nav-btn.active { background: var(--forest-700); color: #fff; font-weight: 700; box-shadow: inset 0 0 0 1px rgba(255,255,255,0.15); }
+    .nav-badge {
+      background: var(--amber-600); color: #fff; font-size: 10px; font-weight: 800;
+      padding: 2px 7px; border-radius: 999px;
+    }
+    .sidebar-foot {
+      padding: 14px 16px; border-top: 1px solid rgba(255,255,255,0.12);
+      font-size: 11px; color: #a7f3d0;
+    }
+    .sidebar-foot strong { color: #fff; display: block; margin-top: 2px; }
+
+    /* Top Header */
+    .topbar {
+      position: sticky; top: 0; z-index: 30;
+      background: rgba(255, 255, 255, 0.96); backdrop-filter: blur(6px);
+      border-bottom: 1px solid var(--ivory-200);
+      padding: 10px 14px;
+    }
+    .topbar-inner {
+      max-width: 1200px; margin: 0 auto;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; flex-wrap: wrap;
+    }
+    .topbar-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .menu-btn {
+      width: 40px; height: 40px; border-radius: 11px;
+      border: 1px solid var(--ivory-300); background: var(--ivory-100);
+      color: var(--forest-900); font-size: 20px; font-weight: 700;
+      cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .clinic-h1 { font-size: 16px; font-weight: 800; color: var(--forest-900); line-height: 1.2; }
+    .clinic-sub { font-size: 11px; color: var(--text-muted); }
+    .topbar-actions { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+
+    /* Buttons */
+    .btn {
+      border: none; border-radius: 10px; padding: 9px 13px;
+      font-size: 12px; font-weight: 700; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      transition: opacity 0.15s, transform 0.1s; white-space: nowrap;
+      text-decoration: none;
+    }
+    .btn:active { transform: scale(0.97); }
+    .btn-primary { background: var(--forest-700); color: #fff; }
+    .btn-primary:hover { background: var(--forest-800); }
+    .btn-amber { background: var(--amber-600); color: #fff; }
+    .btn-amber:hover { background: var(--amber-700); }
+    .btn-orange { background: var(--orange-600); color: #fff; }
+    .btn-soft { background: var(--forest-100); color: var(--forest-900); border: 1px solid #bce3cc; }
+    .btn-outline { background: #fff; color: var(--forest-900); border: 1px solid var(--ivory-300); }
+    .btn-danger { background: var(--red-100); color: var(--red-600); }
+    .btn-sm { padding: 6px 10px; font-size: 11px; border-radius: 8px; }
+
+    /* Main Container */
+    .main-wrap { max-width: 1200px; margin: 0 auto; padding: 16px 14px 92px; }
+
+    /* Cards & Grids */
+    .card {
+      background: var(--white); border: 1px solid var(--ivory-200);
+      border-radius: var(--radius); padding: 16px; box-shadow: var(--shadow);
+    }
+    .card + .card { margin-top: 14px; }
+    .section-head {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 10px; flex-wrap: wrap; margin-bottom: 14px;
+    }
+    .section-title { font-size: 16px; font-weight: 800; color: var(--forest-900); }
+    .section-sub { font-size: 12px; color: var(--text-muted); }
+
+    .kpi-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 12px; margin-bottom: 16px;
+    }
+    .kpi-card {
+      background: var(--white); border: 1px solid var(--ivory-200);
+      border-radius: var(--radius); padding: 14px; box-shadow: var(--shadow);
+      cursor: pointer; transition: border-color 0.15s;
+    }
+    .kpi-card:hover { border-color: var(--forest-600); }
+    .kpi-label { font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.3px; }
+    .kpi-val { font-size: 21px; font-weight: 800; color: var(--forest-900); margin-top: 5px; }
+    .kpi-val.green { color: var(--forest-700); }
+    .kpi-val.red { color: var(--red-600); }
+    .kpi-val.amber { color: var(--amber-700); }
+    .kpi-foot { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
+
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    @media (max-width: 780px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    .prog-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .prog-card {
+      background: var(--ivory-50); border: 1px solid var(--ivory-300); border-radius: 12px;
+      padding: 12px; cursor: pointer; transition: all 0.15s; text-align: left;
+    }
+    .prog-card:hover { border-color: var(--forest-700); background: var(--forest-100); }
+    .prog-card-title { font-size: 13px; font-weight: 800; color: var(--forest-900); }
+    .prog-card-meta { font-size: 11px; color: var(--text-muted); margin-top: 4px; }
+
+    /* Forms */
+    .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    @media (max-width: 600px) { .form-grid { grid-template-columns: 1fr; } }
+    .col-span-2 { grid-column: span 2; }
+    @media (max-width: 600px) { .col-span-2 { grid-column: span 1; } }
+
+    .field label {
+      display: block; font-size: 12px; font-weight: 700; color: var(--forest-900); margin-bottom: 5px;
+    }
+    .input, .select, .textarea {
+      width: 100%; padding: 10px 12px; border-radius: 10px;
+      border: 1px solid var(--ivory-300); background: var(--ivory-50);
+      font-size: 13px; color: var(--text-main); outline: none; font-family: inherit;
+    }
+    .input:focus, .select:focus, .textarea:focus {
+      border-color: var(--forest-700); background: #fff;
+      box-shadow: 0 0 0 3px rgba(23, 88, 59, 0.12);
+    }
+
+    /* Lists */
+    .item-list { display: flex; flex-direction: column; gap: 10px; }
+    .item-row {
+      background: var(--ivory-50); border: 1px solid var(--ivory-200);
+      border-radius: 12px; padding: 12px;
+      display: flex; align-items: flex-start; justify-content: space-between;
+      gap: 10px; flex-wrap: wrap;
+    }
+    .item-main { min-width: 200px; flex: 1; }
+    .item-title { font-size: 14px; font-weight: 800; color: var(--forest-900); }
+    .item-meta { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+    .item-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    /* Badges */
+    .badge {
+      display: inline-block; padding: 3px 8px; border-radius: 999px;
+      font-size: 11px; font-weight: 700;
+    }
+    .badge-green { background: var(--forest-100); color: var(--forest-800); }
+    .badge-amber { background: var(--amber-100); color: var(--amber-700); }
+    .badge-red { background: var(--red-100); color: var(--red-600); }
+
+    /* Progress Bar */
+    .progress-track { width: 100%; height: 8px; background: var(--ivory-200); border-radius: 999px; overflow: hidden; margin-top: 8px; }
+    .progress-fill { height: 100%; background: var(--forest-700); border-radius: 999px; transition: width 0.2s; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(13, 51, 34, 0.52);
+      z-index: 60; display: none; align-items: center; justify-content: center;
+      padding: 12px; overflow-y: auto;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      background: #fff; border-radius: 16px; width: 100%; max-width: 620px;
+      max-height: 90vh; display: flex; flex-direction: column;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.28); overflow: hidden;
+    }
+    .modal-head {
+      padding: 14px 16px; background: var(--ivory-50); border-bottom: 1px solid var(--ivory-200);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .modal-title { font-size: 15px; font-weight: 800; color: var(--forest-900); }
+    .modal-close {
+      width: 32px; height: 32px; border-radius: 8px; border: none;
+      background: var(--ivory-200); color: var(--text-main); font-weight: 800; cursor: pointer;
+    }
+    .modal-body { padding: 16px; overflow-y: auto; }
+
+    /* Bottom Mobile Nav */
+    .bottom-nav {
+      position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
+      background: #fff; border-top: 1px solid var(--ivory-200);
+      display: grid; grid-template-columns: repeat(6, 1fr);
+      padding: 6px 4px; box-shadow: 0 -2px 12px rgba(0,0,0,0.06);
+    }
+    @media (min-width: 900px) { .bottom-nav { display: none; } }
+    .bnav-btn {
+      border: none; background: transparent; padding: 5px 2px; border-radius: 8px;
+      display: flex; flex-direction: column; align-items: center; gap: 2px;
+      font-size: 10px; font-weight: 700; color: var(--text-muted); cursor: pointer;
+    }
+    .bnav-btn.active { background: var(--forest-100); color: var(--forest-800); }
+    .bnav-icon { font-size: 15px; line-height: 1; }
+
+    /* Toast */
+    .toast {
+      position: fixed; top: 68px; right: 14px; z-index: 80;
+      background: var(--forest-900); color: #fff; padding: 11px 15px;
+      border-radius: 12px; font-size: 12px; font-weight: 700;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.22); display: none; max-width: 340px;
+    }
+    .toast.show { display: block; }
+    .toast.error { background: var(--red-600); }
+    .toast.warn { background: var(--amber-700); }
+
+    /* Print Area */
+    #print-area { display: none; }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff !important; }
+      #print-area { display: block !important; padding: 16px; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Sidebar Backdrop -->
+  <div id="sidebar-backdrop" class="sidebar-backdrop no-print" onclick="toggleSidebar(false)"></div>
+
+  <!-- Collapsible Sidebar -->
+  <aside id="app-sidebar" class="sidebar no-print">
+    <div class="sidebar-head">
+      <div class="brand-row">
+        <div class="brand-badge">🌿</div>
+        <div style="min-width:0">
+          <div class="sidebar-title">Srishti Satva Clinic</div>
+          <div class="sidebar-sub">Ayurved &amp; Panchakarma</div>
+        </div>
+      </div>
+      <button type="button" class="modal-close" style="background:rgba(255,255,255,0.14);color:#fff" onclick="toggleSidebar(false)">✕</button>
+    </div>
+    <nav id="sidebar-nav" class="sidebar-nav"><button type="button" class="nav-btn " onclick="switchTab('dashboard')"><span>📊 &nbsp;Dashboard</span></button><button type="button" class="nav-btn " onclick="switchTab('patients')"><span>👥 &nbsp;Patients &amp; OPD</span><span class="nav-badge">90</span></button><button type="button" class="nav-btn " onclick="switchTab('followups')"><span>📅 &nbsp;Follow-ups (24h)</span></button><button type="button" class="nav-btn " onclick="switchTab('panchakarma')"><span>🌿 &nbsp;Panchakarma</span><span class="nav-badge">2</span></button><button type="button" class="nav-btn " onclick="switchTab('pharmacy')"><span>💊 &nbsp;Medicine Stock</span></button><button type="button" class="nav-btn " onclick="switchTab('billing')"><span>🧾 &nbsp;Billing &amp; Dues</span></button><button type="button" class="nav-btn " onclick="switchTab('sync')"><span>🔄 &nbsp;Google Sheet Sync</span></button><button type="button" class="nav-btn active" onclick="switchTab('settings')"><span>⚙️ &nbsp;Settings &amp; Backup</span></button></nav>
+    <div class="sidebar-foot">
+      R-710, Mahalakshmi Nagar, Indore
+      <strong>Ph: 8109673356</strong>
+    </div>
+  </aside>
+
+  <!-- Top Header -->
+  <header class="topbar no-print">
+    <div class="topbar-inner">
+      <div class="topbar-left">
+        <button type="button" class="menu-btn" aria-label="Menu" onclick="toggleSidebar()">☰</button>
+        <div>
+          <div class="clinic-h1">Srishti Satva Clinic</div>
+          <div class="clinic-sub">R-710 Mahalakshmi Nagar, Indore • 8109673356</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button type="button" class="btn btn-orange" onclick="switchTab('panchakarma')">🌿 Panchakarma</button>
+        <button type="button" class="btn btn-amber" onclick="openDispenseModal()">+ Medicine Dispensing</button>
+        <button type="button" class="btn btn-primary" onclick="openOpdModal()">+ New OPD</button>
+        <button type="button" class="btn btn-soft" onclick="switchTab('sync')">Sheet Sync</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Dynamic Content -->
+  <main id="app-main" class="main-wrap no-print"><div class="card"><div class="section-head"><div><div class="section-title">⚙️ Settings, Backup &amp; App File</div><div class="section-sub">Download clean index.html for Netlify or backup your clinic data</div></div></div><div style="display:flex;flex-direction:column;gap:12px"><div class="item-row"><div class="item-main"><div class="item-title">⬇️ Download App File (index.html)</div><div class="item-meta">Bina copy-paste kiye poori clean index.html file download karein aur Netlify par upload karein</div></div><button type="button" class="btn btn-orange" onclick="downloadSelfHtml()">Download index.html</button></div><div class="item-row"><div class="item-main"><div class="item-title">💾 Download Clinic Backup (JSON)</div><div class="item-meta">Saare patients, OPD, Follow-ups, Panchakarma, Stock aur Bills save karein</div></div><button type="button" class="btn btn-primary" onclick="downloadBackupJson()">Download Backup</button></div><div class="item-row"><div class="item-main"><div class="item-title">📂 Restore Clinic Backup (JSON)</div><div class="item-meta">Doosre device se backup file select karke saara data wapas layein</div></div><label class="btn btn-soft" style="cursor:pointer">Restore JSON<input type="file" accept=".json,application/json" style="display:none" onchange="restoreBackupJson(this)"></label></div><div class="item-row"><div class="item-main"><div class="item-title">🗑️ Reset Demo Data</div><div class="item-meta">Clear current data and restore default demo entries</div></div><button type="button" class="btn btn-danger" onclick="resetDemoData()">Reset Data</button></div></div></div></main>
+
+  <!-- Mobile Bottom Nav -->
+  <nav id="bottom-nav" class="bottom-nav no-print"><button type="button" class="bnav-btn " onclick="switchTab('dashboard')"><span class="bnav-icon">📊</span><span>Home</span></button><button type="button" class="bnav-btn " onclick="switchTab('patients')"><span class="bnav-icon">👥</span><span>OPD</span></button><button type="button" class="bnav-btn " onclick="switchTab('followups')"><span class="bnav-icon">📅</span><span>Follow-up</span></button><button type="button" class="bnav-btn " onclick="switchTab('panchakarma')"><span class="bnav-icon">🌿</span><span>Panch.</span></button><button type="button" class="bnav-btn " onclick="switchTab('pharmacy')"><span class="bnav-icon">💊</span><span>Stock</span></button><button type="button" class="bnav-btn " onclick="switchTab('billing')"><span class="bnav-icon">🧾</span><span>Billing</span></button></nav>
+
+  <!-- Generic Modal -->
+  <div id="modal-backdrop" class="modal-backdrop no-print" onclick="if(event.target===this) closeModal()">
+    <div class="modal-box">
+      <div class="modal-head">
+        <div id="modal-title" class="modal-title">Modal</div>
+        <button type="button" class="modal-close" onclick="closeModal()">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Confirmation Modal (Never uses window.confirm) -->
+  <div id="confirm-backdrop" class="modal-backdrop no-print" style="z-index:70">
+    <div class="modal-box" style="max-width:380px">
+      <div class="modal-head">
+        <div id="confirm-title" class="modal-title">Confirm Action</div>
+        <button type="button" class="modal-close" onclick="closeConfirm()">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="confirm-msg" style="font-size:13px;color:#374151;margin-bottom:16px">Are you sure?</p>
+        <div style="display:flex;justify-content:flex-end;gap:8px">
+          <button type="button" class="btn btn-outline" onclick="closeConfirm()">Cancel</button>
+          <button type="button" id="confirm-ok-btn" class="btn btn-danger">Confirm</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="app-toast" class="toast no-print"></div>
+
+  <!-- Hidden Print Area -->
+  <div id="print-area"></div>
+
+  <script>
+    'use strict';
+
+    // =========================================================================
+    // 1. CONSTANTS, SAFE STORAGE & UTILITIES
+    // =========================================================================
+    const STORAGE_KEY = 'srishti_satva_clinic_v4';
+    const DOCTORS = [
+      'Dr. Vishal Patel (Ayurvedacharya)',
+      'Dr. Srishti Singh (Ayurvedacharya)'
+    ];
+    const DEFAULT_THERAPIES = [
+      { id: 'th1', name: 'Abhyanga & Swedana', defaultDays: 7 },
+      { id: 'th2', name: 'Shirodhara', defaultDays: 7 },
+      { id: 'th3', name: 'Kati Basti', defaultDays: 7 },
+      { id: 'th4', name: 'Janu Basti', defaultDays: 7 },
+      { id: 'th5', name: 'Nasya Karma', defaultDays: 7 },
+      { id: 'th6', name: 'Virechana Karma', defaultDays: 5 },
+      { id: 'th7', name: 'Basti Chikitsa (Yoga Basti)', defaultDays: 8 },
+      { id: 'th8', name: 'Vamana Karma', defaultDays: 5 },
+      { id: 'th9', name: 'Raktamokshana', defaultDays: 3 },
+      { id: 'th10', name: 'Udvartana', defaultDays: 8 },
+      { id: 'th11', name: 'Lekhana Basti', defaultDays: 8 },
+      { id: 'th12', name: 'Takradhara', defaultDays: 7 },
+      { id: 'th13', name: 'Hridaya Basti', defaultDays: 7 },
+      { id: 'th14', name: 'Greeva Basti', defaultDays: 7 },
+      { id: 'th15', name: 'Patra Pinda Sweda', defaultDays: 7 },
+      { id: 'th16', name: 'Mridu Virechana', defaultDays: 4 }
+    ];
+
+    const DEFAULT_PROGRAMS = [
+      {
+        id: 'pg1',
+        name: 'Obesity Management Program',
+        defaultSessions: 16,
+        sessionOptions: [4, 7, 8, 16],
+        therapies: ['Udvartana', 'Abhyanga & Swedana', 'Lekhana Basti', 'Virechana Karma']
+      },
+      {
+        id: 'pg2',
+        name: 'Hypertension Management Program',
+        defaultSessions: 8,
+        sessionOptions: [4, 7, 8, 16],
+        therapies: ['Shirodhara', 'Takradhara', 'Abhyanga & Swedana', 'Nasya Karma']
+      },
+      {
+        id: 'pg3',
+        name: 'Thyroid Management Program',
+        defaultSessions: 8,
+        sessionOptions: [4, 7, 8, 16],
+        therapies: ['Udvartana', 'Nasya Karma', 'Abhyanga & Swedana', 'Virechana Karma']
+      },
+      {
+        id: 'pg4',
+        name: 'Heart Disease Management Program',
+        defaultSessions: 7,
+        sessionOptions: [4, 7, 8, 16],
+        therapies: ['Hridaya Basti', 'Abhyanga & Swedana', 'Shirodhara', 'Mridu Virechana']
+      },
+      {
+        id: 'pg5',
+        name: 'Spine Care Program',
+        defaultSessions: 8,
+        sessionOptions: [4, 7, 8, 16],
+        therapies: ['Kati Basti', 'Greeva Basti', 'Patra Pinda Sweda', 'Abhyanga & Swedana', 'Basti Chikitsa (Yoga Basti)']
+      }
+    ];
+
+    const DEFAULT_FU_TEMPLATE =
+      'Namaste {name} ji, 🙏\n' +
+      'Yeh Srishti Satva Clinic (R-710, Mahalakshmi Nagar, Indore) ki taraf se 24-hour advance reminder hai.\n' +
+      'Aapka follow-up visit kal ({date}) ko {doctor} ke saath scheduled hai.\n' +
+      'Note: {notes}\n' +
+      'Kripya apni purani prescription saath lekar aayein. Confirm ya reschedule karne ke liye call karein: 8109673356.\n' +
+      '— Srishti Satva Ayurved 🌿';
+
+    let memStore = {};
+    function safeGet(k) {
+      try { return window.localStorage.getItem(k); } catch (e) { return memStore[k] || null; }
+    }
+    function safeSet(k, v) {
+      try { window.localStorage.setItem(k, v); } catch (e) { memStore[k] = v; }
+    }
+
+    function uid(prefix) {
+      return (prefix || 'id') + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+    }
+
+    function todayISO() {
+      const d = new Date();
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+
+    function tomorrowISO() {
+      const d = new Date();
+      d.setDate(d.getDate() + 1);
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+
+    function esc(str) {
+      return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function fmtRs(n) {
+      return '₹' + Number(n || 0).toLocaleString('en-IN');
+    }
+
+    function copyTextSafe(text, okMsg) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast(okMsg || 'Copied!');
+      } catch (e) {
+        showToast('Copy failed.', 'error');
+      }
+    }
+
+    // =========================================================================
+    // 2. INITIAL STATE & PERSISTENCE
+    // =========================================================================
+    function createDefaultState() {
+      const today = todayISO();
+      const tmr = tomorrowISO();
+      return {
+        activeTab: 'dashboard',
+        sheetUrl: '',
+        nextInvoiceNo: 1003,
+        followUpMsgTemplate: DEFAULT_FU_TEMPLATE,
+        therapies: JSON.parse(JSON.stringify(DEFAULT_THERAPIES)),
+        programs: JSON.parse(JSON.stringify(DEFAULT_PROGRAMS)),
+        patients: [
+          { id: 'p1', code: 'SS-101', name: 'Divya Yadav', phone: '9827072495', age: '34', gender: 'Female', address: 'Nagda, Ujjain', prakriti: 'Pitta-Vata', createdAt: today },
+          { id: 'p2', code: 'SS-102', name: 'Deepesh Solanki', phone: '9691724929', age: '36', gender: 'Male', address: 'Marimata, Indore', prakriti: 'Vata-Kapha', createdAt: today }
+        ],
+        visits: [
+          { id: 'v1', patientId: 'p1', date: today, doctor: DOCTORS[0], complaints: 'Acidity & Joint stiffness', diagnosis: 'Amlapitta & Sandhivata', fee: 300, followUpDate: tmr }
+        ],
+        followUps: [
+          { id: 'fu1', patientId: 'p1', date: tmr, doctor: DOCTORS[0], notes: 'Review acidity relief & Panchakarma plan', status: 'Pending', reminded: false }
+        ],
+        panchakarma: [
+          { id: 'pk1', patientId: 'p2', program: 'Spine Care Program', therapy: 'Kati Basti, Patra Pinda Sweda', startDate: today, totalDays: 7, completedDays: 2, doctor: DOCTORS[1], therapist: 'Ramesh', totalFee: 4900, paidFee: 2500, notes: 'Lower back pain' }
+        ],
+        medicines: [
+          { id: 'm1', name: 'Ashwagandha Churna', stock: 1000, unit: 'gm', minStock: 100 },
+          { id: 'm2', name: 'Triphala Churna', stock: 2000, unit: 'gm', minStock: 100 },
+          { id: 'm3', name: 'Avipattikar Churna', stock: 3000, unit: 'gm', minStock: 100 },
+          { id: 'm4', name: 'Mahayograj Guggulu', stock: 1000, unit: 'Qty', minStock: 100 },
+          { id: 'm5', name: 'Dashmoolarishta', stock: 2000, unit: 'ml', minStock: 100 },
+          { id: 'm6', name: 'Mahanarayan Taila', stock: 1000, unit: 'ml', minStock: 100 }
+        ],
+        bills: [
+          { id: 'b1', invoiceNo: 'SS-INV-1001', patientId: 'p1', date: today, type: 'OPD', items: 'OPD Consultation', total: 300, paid: 300, mode: 'UPI' },
+          { id: 'b2', invoiceNo: 'SS-INV-1002', patientId: 'p2', date: today, type: 'Panchakarma', items: 'Spine Care Program — Kati Basti (7 Sessions)', total: 4900, paid: 2500, mode: 'Cash' }
+        ]
+      };
+    }
+
+    function loadState() {
+      try {
+        const raw = safeGet(STORAGE_KEY) || safeGet('srishti_satva_clinic_v3');
+        if (!raw) return createDefaultState();
+        const parsed = JSON.parse(raw);
+        const def = createDefaultState();
+        const merged = Object.assign({}, def, parsed);
+        if (!Array.isArray(merged.therapies) || !merged.therapies.length) merged.therapies = def.therapies;
+        if (!Array.isArray(merged.programs) || !merged.programs.length) merged.programs = def.programs;
+        if (!Array.isArray(merged.patients)) merged.patients = [];
+        if (!Array.isArray(merged.visits)) merged.visits = [];
+        if (!Array.isArray(merged.followUps)) merged.followUps = [];
+        if (!Array.isArray(merged.panchakarma)) merged.panchakarma = [];
+        if (!Array.isArray(merged.medicines)) merged.medicines = def.medicines;
+        if (!Array.isArray(merged.bills)) merged.bills = [];
+        if (!merged.followUpMsgTemplate) merged.followUpMsgTemplate = DEFAULT_FU_TEMPLATE;
+
+        let seq = Number(merged.nextInvoiceNo || 1001);
+        if (isNaN(seq) || seq < 1001) seq = 1001;
+        const billsOldestFirst = merged.bills.slice().reverse();
+        billsOldestFirst.forEach(b => {
+          if (!b.invoiceNo) {
+            b.invoiceNo = 'SS-INV-' + seq;
+            seq++;
+          } else {
+            const m = String(b.invoiceNo).match(/(\d+)$/);
+            if (m) {
+              const num = parseInt(m[1], 10);
+              if (!isNaN(num) && num >= seq) seq = num + 1;
+            }
+          }
+        });
+        merged.nextInvoiceNo = seq;
+        return merged;
+      } catch (e) {
+        return createDefaultState();
+      }
+    }
+
+    function peekNextInvoiceNo() {
+      const n = Number(state.nextInvoiceNo || 1001);
+      return 'SS-INV-' + (isNaN(n) || n < 1001 ? 1001 : n);
+    }
+
+    function generateInvoiceNo() {
+      const n = Number(state.nextInvoiceNo || 1001);
+      const valid = isNaN(n) || n < 1001 ? 1001 : n;
+      state.nextInvoiceNo = valid + 1;
+      return 'SS-INV-' + valid;
+    }
+
+    function inferMedUnit(name) {
+      const n = String(name || '').toLowerCase();
+      if (/churna|churan|powder|bhasma|pishti|lepa|avaleha|prash/.test(n)) return 'gm';
+      if (/kwath|kadha|kaadha|syrup|arishta|asava|taila|tail|oil|ghrita|drop|liquid|ark/.test(n)) return 'ml';
+      if (/tab|vati|guggulu|cap|goli|ras|pill/.test(n)) return 'Qty';
+      return 'Qty';
+    }
+
+    function getMedUnit(m) {
+      if (m && m.unit) return m.unit;
+      return inferMedUnit(m ? m.name : '');
+    }
+
+    function fmtMedStock(stock, unit) {
+      const val = Number(stock || 0);
+      const u = unit || 'Qty';
+      return u === 'Qty' ? ('Qty: ' + val) : (val + ' ' + u);
+    }
+
+    let state = loadState();
+    let searchPat = '';
+    let fuFilter = 'tomorrow';
+    let pkFilter = 'all';
+    let billFilter = 'all';
+    let medSearch = '';
+    let dispenseCart = [];
+    let confirmCallback = null;
+    let toastTimer = null;
+
+    function saveState() {
+      safeSet(STORAGE_KEY, JSON.stringify(state));
+    }
+
+    function getPatient(id) {
+      return state.patients.find(p => p.id === id) || { id: '', name: 'Unknown Patient', phone: '', age: '', gender: '', address: '' };
+    }
+
+    function patientOptionsHtml(selectedId) {
+      if (!state.patients.length) return '<option value="">-- Add a patient first --</option>';
+      const sortedPatients = state.patients.slice().sort((a, b) =>
+        String(a.name || '').trim().localeCompare(String(b.name || '').trim(), undefined, { sensitivity: 'base' })
+      );
+      return '<option value="">-- Select Patient --</option>' +
+        sortedPatients.map(p =>
+          '<option value="' + esc(p.id) + '" ' + (p.id === selectedId ? 'selected' : '') + '>' +
+            esc(p.name) + (p.phone ? ' (' + esc(p.phone) + ')' : '') +
+          '</option>'
+        ).join('');
+    }
+
+    function doctorOptionsHtml(selectedDoc) {
+      return DOCTORS.map(d =>
+        '<option value="' + esc(d) + '" ' + (d === selectedDoc ? 'selected' : '') + '>' + esc(d) + '</option>'
+      ).join('');
+    }
+
+    // =========================================================================
+    // 3. UI HELPERS (MODALS, SIDEBAR, TOAST, NAVIGATION)
+    // =========================================================================
+    function toggleSidebar(force) {
+      const sb = document.getElementById('app-sidebar');
+      const bd = document.getElementById('sidebar-backdrop');
+      const shouldOpen = typeof force === 'boolean' ? force : !sb.classList.contains('open');
+      sb.classList.toggle('open', shouldOpen);
+      bd.classList.toggle('open', shouldOpen);
+    }
+
+    function switchTab(tab) {
+      state.activeTab = tab;
+      saveState();
+      toggleSidebar(false);
+      renderApp();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function openModal(title, bodyHtml) {
+      document.getElementById('modal-title').textContent = title;
+      document.getElementById('modal-body').innerHTML = bodyHtml;
+      document.getElementById('modal-backdrop').classList.add('open');
+    }
+
+    function closeModal() {
+      document.getElementById('modal-backdrop').classList.remove('open');
+    }
+
+    function openConfirm(title, msg, onConfirm) {
+      document.getElementById('confirm-title').textContent = title || 'Confirm';
+      document.getElementById('confirm-msg').textContent = msg || 'Are you sure?';
+      confirmCallback = onConfirm;
+      document.getElementById('confirm-ok-btn').onclick = function() {
+        const fn = confirmCallback;
+        closeConfirm();
+        if (typeof fn === 'function') fn();
+      };
+      document.getElementById('confirm-backdrop').classList.add('open');
+    }
+
+    function closeConfirm() {
+      confirmCallback = null;
+      document.getElementById('confirm-backdrop').classList.remove('open');
+    }
+
+    function showToast(msg, type) {
+      const t = document.getElementById('app-toast');
+      t.textContent = msg;
+      t.className = 'toast show no-print' + (type ? (' ' + type) : '');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function() { t.classList.remove('show'); }, 3200);
+    }
+
+    function renderNavigation() {
+      const tmr = tomorrowISO();
+      const fuAlertCount = state.followUps.filter(f => f.status !== 'Done' && f.date <= tmr).length;
+      const activePkCount = state.panchakarma.filter(p => Number(p.completedDays || 0) < Number(p.totalDays || 1)).length;
+      const lowStockCount = state.medicines.filter(m => Number(m.stock || 0) <= Number(m.minStock || 100)).length;
+
+      const items = [
+        { id: 'dashboard', icon: '📊', label: 'Dashboard' },
+        { id: 'patients', icon: '👥', label: 'Patients & OPD', badge: state.patients.length },
+        { id: 'followups', icon: '📅', label: 'Follow-ups (24h)', badge: fuAlertCount },
+        { id: 'panchakarma', icon: '🌿', label: 'Panchakarma', badge: activePkCount },
+        { id: 'pharmacy', icon: '💊', label: 'Medicine Stock', badge: lowStockCount > 0 ? lowStockCount : '' },
+        { id: 'billing', icon: '🧾', label: 'Billing & Dues' },
+        { id: 'sync', icon: '🔄', label: 'Google Sheet Sync' },
+        { id: 'settings', icon: '⚙️', label: 'Settings & Backup' }
+      ];
+
+      document.getElementById('sidebar-nav').innerHTML = items.map(it =>
+        '<button type="button" class="nav-btn ' + (state.activeTab === it.id ? 'active' : '') + '" onclick="switchTab(\'' + it.id + '\')">' +
+          '<span>' + it.icon + ' &nbsp;' + it.label + '</span>' +
+          (it.badge ? '<span class="nav-badge">' + it.badge + '</span>' : '') +
+        '</button>'
+      ).join('');
+
+      const bottomItems = [
+        { id: 'dashboard', icon: '📊', label: 'Home' },
+        { id: 'patients', icon: '👥', label: 'OPD' },
+        { id: 'followups', icon: '📅', label: 'Follow-up' },
+        { id: 'panchakarma', icon: '🌿', label: 'Panch.' },
+        { id: 'pharmacy', icon: '💊', label: 'Stock' },
+        { id: 'billing', icon: '🧾', label: 'Billing' }
+      ];
+
+      document.getElementById('bottom-nav').innerHTML = bottomItems.map(it =>
+        '<button type="button" class="bnav-btn ' + (state.activeTab === it.id ? 'active' : '') + '" onclick="switchTab(\'' + it.id + '\')">' +
+          '<span class="bnav-icon">' + it.icon + '</span><span>' + it.label + '</span>' +
+        '</button>'
+      ).join('');
+    }
+
+    // =========================================================================
+    // 4. DASHBOARD
+    // =========================================================================
+    function renderDashboard() {
+      const today = todayISO();
+      const tmr = tomorrowISO();
+      const todayColl = state.bills.filter(b => b.date === today).reduce((s, b) => s + Number(b.paid || 0), 0);
+      const totalDues = state.bills.reduce((s, b) => s + Math.max(0, Number(b.total || 0) - Number(b.paid || 0)), 0);
+      const fu24h = state.followUps.filter(f => f.status !== 'Done' && f.date === tmr);
+      const fuDueToday = state.followUps.filter(f => f.status !== 'Done' && f.date <= today);
+      const activePk = state.panchakarma.filter(p => Number(p.completedDays || 0) < Number(p.totalDays || 1));
+      const lowMeds = state.medicines.filter(m => Number(m.stock || 0) <= Number(m.minStock || 100));
+
+      return '' +
+        '<div class="kpi-grid">' +
+          '<div class="kpi-card" onclick="switchTab(\'billing\')"><div class="kpi-label">Today\'s Collection</div><div class="kpi-val green">' + fmtRs(todayColl) + '</div><div class="kpi-foot">Date: ' + esc(today) + '</div></div>' +
+          '<div class="kpi-card" onclick="switchTab(\'patients\')"><div class="kpi-label">Total Patients</div><div class="kpi-val">' + state.patients.length + '</div><div class="kpi-foot">' + state.visits.length + ' OPD Visits</div></div>' +
+          '<div class="kpi-card" onclick="fuFilter=\'tomorrow\';switchTab(\'followups\')"><div class="kpi-label">24h Follow-up Alert</div><div class="kpi-val amber">' + fu24h.length + '</div><div class="kpi-foot">Today/Overdue: ' + fuDueToday.length + '</div></div>' +
+          '<div class="kpi-card" onclick="switchTab(\'panchakarma\')"><div class="kpi-label">Active Panchakarma</div><div class="kpi-val">' + activePk.length + '</div><div class="kpi-foot">' + state.programs.length + ' Programs</div></div>' +
+          '<div class="kpi-card" onclick="billFilter=\'pending\';switchTab(\'billing\')"><div class="kpi-label">Pending Dues</div><div class="kpi-val ' + (totalDues > 0 ? 'red' : 'green') + '">' + fmtRs(totalDues) + '</div><div class="kpi-foot">Tap to collect</div></div>' +
+          '<div class="kpi-card" onclick="switchTab(\'pharmacy\')"><div class="kpi-label">Low Stock Alerts</div><div class="kpi-val ' + (lowMeds.length > 0 ? 'red' : 'green') + '">' + lowMeds.length + '</div><div class="kpi-foot">' + state.medicines.length + ' Medicines</div></div>' +
+        '</div>' +
+
+        '<div class="grid-2">' +
+          '<div class="card">' +
+            '<div class="section-head">' +
+              '<div><div class="section-title">🔔 24-Hour Advance Follow-ups</div><div class="section-sub">Kal (' + esc(tmr) + ') ke scheduled visits</div></div>' +
+              '<button type="button" class="btn btn-soft btn-sm" onclick="fuFilter=\'tomorrow\';switchTab(\'followups\')">Open All</button>' +
+            '</div>' +
+            '<div class="item-list">' +
+              (fu24h.slice(0, 4).map(f => {
+                const p = getPatient(f.patientId);
+                return '<div class="item-row">' +
+                  '<div class="item-main">' +
+                    '<div class="item-title">' + esc(p.name) + ' ' + (f.reminded ? '<span class="badge badge-green">✓ Msg Sent</span>' : '<span class="badge badge-amber">24h Due</span>') + '</div>' +
+                    '<div class="item-meta">👨‍⚕️ ' + esc(f.doctor || DOCTORS[0]) + (f.notes ? ' • ' + esc(f.notes) : '') + '</div>' +
+                  '</div>' +
+                  '<div class="item-actions"><button type="button" class="btn btn-primary btn-sm" onclick="sendFollowUpWhatsApp(\'' + esc(f.id) + '\')">📲 24h WhatsApp</button></div>' +
+                '</div>';
+              }).join('') || '<p class="section-sub">Kal ke liye koi pending follow-up nahi hai.</p>') +
+            '</div>' +
+          '</div>' +
+
+          '<div class="card">' +
+            '<div class="section-head">' +
+              '<div><div class="section-title">🌿 Active Panchakarma</div><div class="section-sub">Ongoing therapy sessions</div></div>' +
+              '<button type="button" class="btn btn-orange btn-sm" onclick="switchTab(\'panchakarma\')">Manage</button>' +
+            '</div>' +
+            '<div class="item-list">' +
+              (activePk.slice(0, 4).map(pk => {
+                const p = getPatient(pk.patientId);
+                const pct = Math.min(100, Math.round((Number(pk.completedDays || 0) / Math.max(1, Number(pk.totalDays || 1))) * 100));
+                return '<div class="item-row">' +
+                  '<div class="item-main">' +
+                    '<div class="item-title">' + esc(p.name) + ' <span class="badge badge-green">' + Number(pk.completedDays || 0) + '/' + Number(pk.totalDays || 1) + ' Days</span></div>' +
+                    '<div class="item-meta">' + esc(pk.program || 'Custom Therapy') + ' • ' + esc(pk.therapy || '') + '</div>' +
+                    '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
+                  '</div>' +
+                  '<div class="item-actions"><button type="button" class="btn btn-soft btn-sm" onclick="stepPkDay(\'' + esc(pk.id) + '\', 1)">+1 Day</button></div>' +
+                '</div>';
+              }).join('') || '<p class="section-sub">No active Panchakarma sessions.</p>') +
+            '</div>' +
+          '</div>' +
+        '</div>';
+    }
+
+    // =========================================================================
+    // 5. PATIENTS & OPD
+    // =========================================================================
+    function renderPatientsListHtml() {
+      const q = searchPat.trim().toLowerCase();
+      const list = state.patients
+        .filter(p =>
+          !q ||
+          String(p.name || '').toLowerCase().includes(q) ||
+          String(p.phone || '').toLowerCase().includes(q) ||
+          String(p.code || '').toLowerCase().includes(q)
+        )
+        .slice()
+        .sort((a, b) =>
+          String(a.name || '').trim().localeCompare(String(b.name || '').trim(), undefined, { sensitivity: 'base' })
+        );
+
+      return list.map(p => {
+        const visits = state.visits.filter(v => v.patientId === p.id);
+        const lastV = visits[0];
+        return '<div class="item-row">' +
+          '<div class="item-main">' +
+            '<div class="item-title">' + esc(p.name) + ' <span class="badge badge-green">' + esc(p.code || 'SS') + '</span></div>' +
+            '<div class="item-meta">📞 ' + esc(p.phone || '-') + ' • ' + esc(p.age ? (p.age + ' yrs') : '-') + ' / ' + esc(p.gender || '-') + (p.address ? (' • 📍 ' + esc(p.address)) : '') + '</div>' +
+            (lastV ? '<div class="item-meta">Last OPD: ' + esc(lastV.date) + ' (' + esc(lastV.doctor) + ') — ' + esc(lastV.diagnosis || lastV.complaints || '') + '</div>' : '') +
+          '</div>' +
+          '<div class="item-actions">' +
+            '<button type="button" class="btn btn-primary btn-sm" onclick="openOpdModal(\'' + esc(p.id) + '\')">+ OPD</button>' +
+            '<button type="button" class="btn btn-amber btn-sm" onclick="openDispenseModal(\'' + esc(p.id) + '\')">Dispense</button>' +
+            '<button type="button" class="btn btn-soft btn-sm" onclick="openPatientProfile(\'' + esc(p.id) + '\')">History (' + visits.length + ')</button>' +
+            '<button type="button" class="btn btn-outline btn-sm" onclick="openPatientModal(\'' + esc(p.id) + '\')">Edit</button>' +
+            '<button type="button" class="btn btn-danger btn-sm" onclick="deletePatient(\'' + esc(p.id) + '\')">✕</button>' +
+          '</div>' +
+        '</div>';
+      }).join('') || '<p class="section-sub">No patients found.</p>';
+    }
+
+    function updatePatientsList() {
+      const container = document.getElementById('patients-list-container');
+      if (container) container.innerHTML = renderPatientsListHtml();
+    }
+
+    function renderPatientsTab() {
+      return '' +
+        '<div class="card">' +
+          '<div class="section-head">' +
+            '<div><div class="section-title">👥 Patients &amp; OPD Registry (' + state.patients.length + ')</div><div class="section-sub">Search patient (A–Z sorted), create OPD visit &amp; follow-up</div></div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+              '<button type="button" class="btn btn-outline" onclick="openPatientModal()">+ Add Patient Only</button>' +
+              '<button type="button" class="btn btn-primary" onclick="openOpdModal()">+ New OPD Visit</button>' +
+            '</div>' +
+          '</div>' +
+          '<div style="margin-bottom:14px">' +
+            '<input id="patient-search-input" class="input" type="search" placeholder="Search by name, mobile number, or patient ID..." value="' + esc(searchPat) + '" oninput="searchPat=this.value;updatePatientsList()" />' +
+          '</div>' +
+          '<div id="patients-list-container" class="item-list">' +
+            renderPatientsListHtml() +
+          '</div>' +
+        '</div>';
+    }
+
+    function openPatientModal(editId) {
+      const p = editId ? state.patients.find(x => x.id === editId) : null;
+      openModal(p ? 'Edit Patient Details' : 'Register New Patient', '' +
+        '<form onsubmit="savePatient(event, \'' + esc(editId || '') + '\')" class="form-grid">' +
+          '<div class="field"><label>Patient Name *</label><input id="pt-name" class="input" required value="' + esc(p ? p.name : '') + '" /></div>' +
+          '<div class="field"><label>Mobile Number *</label><input id="pt-phone" class="input" type="tel" required value="' + esc(p ? p.phone : '') + '" /></div>' +
+          '<div class="field"><label>Age</label><input id="pt-age" class="input" type="number" min="0" value="' + esc(p ? p.age : '') + '" /></div>' +
+          '<div class="field"><label>Gender</label><select id="pt-gender" class="select">' +
+            ['Female', 'Male', 'Other'].map(g => '<option ' + ((p ? p.gender : 'Female') === g ? 'selected' : '') + '>' + g + '</option>').join('') +
+          '</select></div>' +
+          '<div class="field"><label>Prakriti (Optional)</label><input id="pt-prakriti" class="input" value="' + esc(p ? p.prakriti : '') + '" placeholder="e.g. Vata-Pitta" /></div>' +
+          '<div class="field"><label>Address</label><input id="pt-addr" class="input" value="' + esc(p ? p.address : '') + '" /></div>' +
+          '<div class="col-span-2" style="display:flex;justify-content:flex-end;gap:8px">' +
+            '<button type="button" class="btn btn-outline" onclick="closeModal()">Cancel</button>' +
+            '<button type="submit" class="btn btn-primary">' + (p ? 'Update Patient' : 'Save Patient') + '</button>' +
+          '</div>' +
+        '</form>'
+      );
+    }
+
+    function savePatient(e, editId) {
+      e.preventDefault();
+      const data = {
+        name: document.getElementById('pt-name').value.trim(),
+        phone: document.getElementById('pt-phone').value.trim(),
+        age: document.getElementById('pt-age').value.trim(),
+        gender: document.getElementById('pt-gender').value,
+        prakriti: document.getElementById('pt-prakriti').value.trim(),
+        address: document.getElementById('pt-addr').value.trim()
+      };
+      if (!data.name) return;
+      if (editId) {
+        const ex = state.patients.find(x => x.id === editId);
+        if (ex) Object.assign(ex, data);
+        showToast('Patient updated!');
+      } else {
+        state.patients.unshift(Object.assign({
+          id: uid('pt'),
+          code: 'SS-' + (101 + state.patients.length),
+          createdAt: todayISO()
+        }, data));
+        showToast('New patient registered!');
+      }
+      saveState(); closeModal(); renderApp();
+    }
+
+    function deletePatient(id) {
+      openConfirm('Delete Patient', 'Remove this patient from the registry?', function() {
+        state.patients = state.patients.filter(p => p.id !== id);
+        saveState(); renderApp(); showToast('Patient deleted.');
+      });
+    }
+
+    function openOpdModal(prePatientId) {
+      openModal('New OPD Consultation', '' +
+        '<form onsubmit="saveOpdVisit(event)" class="form-grid">' +
+          '<div class="field col-span-2">' +
+            '<label>Select Existing Patient (or leave blank to add new below)</label>' +
+            '<select id="opd-pat" class="select" onchange="toggleNewPatFields()">' + patientOptionsHtml(prePatientId || '') + '</select>' +
+          '</div>' +
+          '<div id="opd-new-wrap" class="col-span-2 form-grid" style="' + (prePatientId ? 'display:none' : '') + ';background:var(--ivory-50);padding:10px;border-radius:10px;border:1px solid var(--ivory-200)">' +
+            '<div class="field"><label>New Patient Name</label><input id="opd-new-name" class="input" placeholder="Full Name" /></div>' +
+            '<div class="field"><label>Mobile Number</label><input id="opd-new-phone" class="input" type="tel" placeholder="10-digit mobile" /></div>' +
+            '<div class="field"><label>Age</label><input id="opd-new-age" class="input" type="number" min="0" /></div>' +
+            '<div class="field"><label>Gender</label><select id="opd-new-gender" class="select"><option>Female</option><option>Male</option><option>Other</option></select></div>' +
+          '</div>' +
+          '<div class="field"><label>Consulting Doctor *</label><select id="opd-doc" class="select">' + doctorOptionsHtml(DOCTORS[0]) + '</select></div>' +
+          '<div class="field"><label>OPD Date</label><input id="opd-date" class="input" type="date" value="' + esc(todayISO()) + '" /></div>' +
+          '<div class="field col-span-2"><label>Chief Complaints</label><input id="opd-comp" class="input" placeholder="e.g. Acidity, joint pain, fatigue..." /></div>' +
+          '<div class="field col-span-2"><label>Ayurvedic Diagnosis</label><input id="opd-diag" class="input" placeholder="e.g. Amlapitta, Sandhivata..." /></div>' +
+          '<div class="field"><label>Consultation Fee (₹)</label><input id="opd-fee" class="input" type="number" min="0" value="300" /></div>' +
+          '<div class="field"><label>Payment Mode</label><select id="opd-mode" class="select"><option>Cash</option><option>UPI</option><option>Card</option><option>Unpaid</option></select></div>' +
+          '<div class="field col-span-2"><label>Next Follow-up Date (Auto adds 24h Reminder)</label><input id="opd-fu" class="input" type="date" value="' + esc(tomorrowISO()) + '" /></div>' +
+          '<div class="col-span-2" style="display:flex;justify-content:flex-end;gap:8px">' +
+            '<button type="button" class="btn btn-outline" onclick="closeModal()">Cancel</button>' +
+            '<button type="submit" class="btn btn-primary">Save OPD &amp; Bill</button>' +
+          '</div>' +
+        '</form>'
+      );
+    }
+
+    function toggleNewPatFields() {
+      const sel = document.getElementById('opd-pat');
+      const wrap = document.getElementById('opd-new-wrap');
+      if (sel && wrap) wrap.style.display = sel.value ? 'none' : '';
+    }
+
+    function saveOpdVisit(e) {
+      e.preventDefault();
+      let patientId = document.getElementById('opd-pat').value;
+      if (!patientId) {
+        const newName = (document.getElementById('opd-new-name').value || '').trim();
+        if (!newName) return showToast('Select a patient or enter new patient name', 'error');
+        const np = {
+          id: uid('pt'),
+          code: 'SS-' + (101 + state.patients.length),
+          name: newName,
+          phone: (document.getElementById('opd-new-phone').value || '').trim(),
+          age: (document.getElementById('opd-new-age').value || '').trim(),
+          gender: document.getElementById('opd-new-gender').value,
+          address: '',
+          prakriti: '',
+          createdAt: todayISO()
+        };
+        state.patients.unshift(np);
+        patientId = np.id;
+      }
+
+      const doctor = document.getElementById('opd-doc').value || DOCTORS[0];
+      const date = document.getElementById('opd-date').value || todayISO();
+      const fee = Number(document.getElementById('opd-fee').value || 0);
+      const mode = document.getElementById('opd-mode').value;
+      const fuDate = document.getElementById('opd-fu').value;
+      const diag = document.getElementById('opd-diag').value.trim();
+
+      state.visits.unshift({
+        id: uid('v'),
+        patientId: patientId,
+        date: date,
+        doctor: doctor,
+        complaints: document.getElementById('opd-comp').value.trim(),
+        diagnosis: diag,
+        fee: fee,
+        followUpDate: fuDate
+      });
+
+      if (fee > 0) {
+        state.bills.unshift({
+          id: uid('b'),
+          invoiceNo: generateInvoiceNo(),
+          patientId: patientId,
+          date: date,
+          type: 'OPD',
+          items: 'OPD Consultation (' + doctor + ')',
+          total: fee,
+          paid: mode === 'Unpaid' ? 0 : fee,
+          mode: mode
+        });
+      }
+
+      if (fuDate) {
+        state.followUps.unshift({
+          id: uid('fu'),
+          patientId: patientId,
+          date: fuDate,
+          doctor: doctor,
+          notes: diag || 'OPD Follow-up',
+          status: 'Pending',
+          reminded: false
+        });
+      }
+
+      saveState(); closeModal(); renderApp();
+      showToast('OPD visit saved & invoice generated!');
+    }
+
+    function openPatientProfile(patientId) {
+      const p = getPatient(patientId);
+      const visits = state.visits.filter(v => v.patientId === patientId);
+      const pks = state.panchakarma.filter(pk => pk.patientId === patientId);
+      openModal('Patient History — ' + p.name, '' +
+        '<div style="margin-bottom:12px;font-size:13px">' +
+          '<strong>ID:</strong> ' + esc(p.code || '-') + ' • <strong>Phone:</strong> ' + esc(p.phone || '-') + '<br>' +
+          '<strong>Age/Gender:</strong> ' + esc(p.age || '-') + ' / ' + esc(p.gender || '-') + (p.prakriti ? (' • <strong>Prakriti:</strong> ' + esc(p.prakriti)) : '') +
+        '</div>' +
+        '<div class="section-title" style="font-size:14px;margin-bottom:8px">OPD Visits (' + visits.length + ')</div>' +
+        '<div class="item-list" style="margin-bottom:14px">' +
+          (visits.map(v =>
+            '<div class="item-row">' +
+              '<div class="item-main">' +
+                '<div class="item-title">' + esc(v.date) + ' — ' + esc(v.doctor) + '</div>' +
+                '<div class="item-meta"><strong>Complaints:</strong> ' + esc(v.complaints || '-') + ' | <strong>Diagnosis:</strong> ' + esc(v.diagnosis || '-') + '</div>' +
+              '</div>' +
+            '</div>'
+          ).join('') || '<p class="section-sub">No OPD visits yet.</p>') +
+        '</div>' +
+        '<div class="section-title" style="font-size:14px;margin-bottom:8px">Panchakarma (' + pks.length + ')</div>' +
+        '<div class="item-list">' +
+          (pks.map(pk =>
+            '<div class="item-row">' +
+              '<div class="item-main">' +
+                '<div class="item-title">' + esc(pk.program || pk.therapy) + ' (' + Number(pk.completedDays || 0) + '/' + Number(pk.totalDays || 1) + ' Days)</div>' +
+                '<div class="item-meta">Start: ' + esc(pk.startDate) + ' • ' + esc(pk.therapy) + '</div>' +
+              '</div>' +
+            '</div>'
+          ).join('') || '<p class="section-sub">No Panchakarma sessions.</p>') +
+        '</div>'
+      );
+    }
+
+    // =========================================================================
+    // 6. FOLLOW-UPS & 24-HOUR ADVANCE REMINDER MESSAGE
+    // =========================================================================
+    function buildFollowUpMessage(fu, p) {
+      const tpl = state.followUpMsgTemplate || DEFAULT_FU_TEMPLATE;
+      return tpl
+        .replace(/\{name\}/g, p.name || 'Patient')
+        .replace(/\{date\}/g, fu.date || tomorrowISO())
+        .replace(/\{doctor\}/g, fu.doctor || DOCTORS[0])
+        .replace(/\{notes\}/g, fu.notes || 'Regular Follow-up');
+    }
+
+    function sendFollowUpWhatsApp(id) {
+      const fu = state.followUps.find(f => f.id === id);
+      if (!fu) return;
+      const p = getPatient(fu.patientId);
+      const cleanPhone = String(p.phone || '').replace(/\D/g, '');
+      if (!cleanPhone) return showToast('Patient mobile number missing!', 'error');
+      const msg = buildFollowUpMessage(fu, p);
+      fu.reminded = true;
+      saveState(); renderApp();
+      window.open('https://wa.me/91' + cleanPhone.slice(-10) + '?text=' + encodeURIComponent(msg), '_blank', 'noopener');
+      showToast('24h WhatsApp Reminder opened!');
+    }
+
+    function copyFollowUpMsg(id) {
+      const fu = state.followUps.find(f => f.id === id);
+      if (!fu) return;
+      const p = getPatient(fu.patientId);
+      const msg = buildFollowUpMessage(fu, p);
+      fu.reminded = true;
+      saveState(); renderApp();
+      copyTextSafe(msg, '24h Reminder message copied!');
+    }
+
+    function renderFollowUpsTab() {
+      const today = todayISO();
+      const tmr = tomorrowISO();
+      const tmrList = state.followUps.filter(f => f.status !== 'Done' && f.date === tmr);
+      const todayList = state.followUps.filter(f => f.status !== 'Done' && f.date === today);
+      const overList = state.followUps.filter(f => f.status !== 'Done' && f.date < today);
+
+      const list = state.followUps.filter(f => {
+        if (fuFilter === 'tomorrow') return f.status !== 'Done' && f.date === tmr;
+        if (fuFilter === 'today') return f.status !== 'Done' && f.date === today;
+        if (fuFilter === 'overdue') return f.status !== 'Done' && f.date < today;
+        if (fuFilter === 'pending') return f.status !== 'Done';
+        if (fuFilter === 'done') return f.status === 'Done';
+        return true;
+      });
+
+      return '' +
+        '<div class="kpi-grid">' +
+          '<div class="kpi-card" onclick="fuFilter=\'tomorrow\';renderApp()"><div class="kpi-label">🔔 24h Alert (Tomorrow)</div><div class="kpi-val amber">' + tmrList.length + '</div><div class="kpi-foot">' + esc(tmr) + '</div></div>' +
+          '<div class="kpi-card" onclick="fuFilter=\'today\';renderApp()"><div class="kpi-label">Today\'s Visits</div><div class="kpi-val green">' + todayList.length + '</div><div class="kpi-foot">' + esc(today) + '</div></div>' +
+          '<div class="kpi-card" onclick="fuFilter=\'overdue\';renderApp()"><div class="kpi-label">Overdue</div><div class="kpi-val ' + (overList.length ? 'red' : 'green') + '">' + overList.length + '</div><div class="kpi-foot">Missed dates</div></div>' +
+        '</div>' +
+
+        '<div class="card" style="background:#fef9ec;border-color:#fde68a">' +
+          '<div class="section-head" style="margin-bottom:8px">' +
+            '<div><div class="section-title" style="font-size:14px">📩 24-Hour Advance Reminder Message Template</div><div class="section-sub">Kal ke patients ko bhejne wala ready-made message</div></div>' +
+            '<button type="button" class="btn btn-amber btn-sm" onclick="openFuTemplateModal()">✏️ Edit 24h Message</button>' +
+          '</div>' +
+          '<pre style="white-space:pre-wrap;font-family:inherit;font-size:12px;color:#4b5563;background:#fff;padding:10px;border-radius:10px;border:1px solid #fde68a">' + esc(state.followUpMsgTemplate) + '</pre>' +
+        '</div>' +
+
+        '<div class="card">' +
+          '<div class="section-head">' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+              '<button type="button" class="btn btn-sm ' + (fuFilter === 'tomorrow' ? 'btn-amber' : 'btn-outline') + '" onclick="fuFilter=\'tomorrow\';renderApp()">🔔 24h Tomorrow (' + tmrList.length + ')</button>' +
+              '<button type="button" class="btn btn-sm ' + (fuFilter === 'today' ? 'btn-primary' : 'btn-outline') + '" onclick="fuFilter=\'today\';renderApp()">Today (' + todayList.length + ')</button>' +
+              '<button type="button" class="btn btn-sm ' + (fuFilter === 'overdue' ? 'btn-danger' : 'btn-outline') + '" onclick="fuFilter=\'overdue\';renderApp()">Overdue (' + overList.length + ')</button>' +
+              '<button type="button" class="btn btn-sm ' + (fuFilter === 'pending' ? 'btn-primary' : 'btn-outline') + '" onclick="fuFilter=\'pending\';renderApp()">All Pending</button>' +
+              '<button type="button" class="btn btn-sm ' + (fuFilter === 'done' ? 'btn-primary' : 'btn-outline') + '" onclick="fuFilter=\'done\';renderApp()">Done</button>' +
+            '</div>' +
+            '<button type="button" class="btn btn-primary btn-sm" onclick="openAddFollowUpModal()">+ Add Follow-up</button>' +
+          '</div>' +
+          '<div class="item-list">' +
+            (list.map(f => {
+              const p = getPatient(f.patientId);
+              const is24h = f.date === tmr && f.status !== 'Done';
+              return '<div class="item-row">' +
+                '<div class="item-main">' +
+                  '<div class="item-title">' + esc(p.name) + ' ' +
+                    (is24h ? '<span class="badge badge-amber">🔔 24h Reminder Due</span> ' : '') +
+                    (f.reminded ? '<span class="badge badge-green">✓ Msg Sent</span> ' : '') +
+                    (f.status === 'Done' ? '<span class="badge badge-green">Completed</span>' : '') +
+                  '</div>' +
+                  '<div class="item-meta">📅 ' + esc(f.date) + ' • 📞 ' + esc(p.phone || '-') + ' • 👨‍⚕️ ' + esc(f.doctor || DOCTORS[0]) + '</div>' +
+                  (f.notes ? '<div class="item-meta">Note: ' + esc(f.notes) + '</div>' : '') +
+                '</div>' +
+                '<div class="item-actions">' +
+                  '<button type="button" class="btn btn-primary btn-sm" onclick="sendFollowUpWhatsApp(\'' + esc(f.id) + '\')">📲 24h WhatsApp</button>' +
+                  '<button type="button" class="btn btn-outline btn-sm" onclick="copyFollowUpMsg(\'' + esc(f.id) + '\')">📋 Copy Msg</button>' +
+                  (p.phone ? '<a class="btn btn-soft btn-sm" href="tel:' + esc(p.phone) + '">📞 Call</a>' : '') +
+                  (f.status !== 'Done' ? '<button type="button" class="btn btn-soft btn-sm" onclick="markFuDone(\'' + esc(f.id) + '\')">✓ Done</button>' : '') +
+                  '<button type="button" class="btn btn-danger btn-sm" onclick="deleteFu(\'' + esc(f.id) + '\')">✕</button>' +
+                '</div>' +
+              '</div>';
+            }).join('') || '<p class="section-sub">Is filter mein koi follow-up nahi hai.</p>') +
+          '</div>' +
+        '</div>';
+    }
+
+    function openFuTemplateModal() {
+      openModal('Edit 24-Hour Reminder Message', '' +
+        '<form onsubmit="saveFuTemplate(event)" class="form-grid">' +
+          '<div class="field col-span-2">' +
+            '<label>Message Text (Placeholders: {name}, {date}, {doctor}, {notes})</label>' +
+            '<textarea id="fu-tpl-input" class="textarea" rows="7" required>' + esc(state.followUpMsgTemplate) + '</textarea>' +
+          '</div>' +
+          '<div class="col-span-2" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">' +
+            '<button type="button" class="btn btn-outline" onclick="document.getElementById(\'fu-tpl-input\').value=DEFAULT_FU_TEMPLATE">Reset Default</button>' +
+            '<div style="display:flex;gap:8px">' +
+              '<button type="button" class="btn btn-outline" onclick="closeModal()">Cancel</button>' +
+              '<button type="submit" class="btn btn-primary">Save Message</button>' +
+            '</div>' +
+          '</div>' +
+        '</form>'
+      );
+    }
+
+    function saveFuTemplate(e) {
+      e.preventDefault();
+      state.followUpMsgTemplate = document.getElementById('fu-tpl-input').value.trim() || DEFAULT_FU_TEMPLATE;
+      saveState(); closeModal(); renderApp();
+      showToast('24-Hour Reminder message updated!');
+    }
+
+    function openAddFollowUpModal() {
+      openModal('Schedule Follow-up', '' +
+        '<form onsubmit="saveFollowUp(event)" class="form-grid">' +
+          '<div class="field col-span-2"><label>Select Patient *</label><select id="fu-pat" class="select" required>' + patientOptionsHtml('') + '</select></div>' +
+          '<div class="field"><label>Follow-up Date *</label><input id="fu-date" class="input" type="date" required value="' + esc(tomorrowISO()) + '" /></div>' +
+          '<div class="field"><label>Doctor</label><select id="fu-doc" class="select">' + doctorOptionsHtml(DOCTORS[0]) + '</select></div>' +
+          '<div class="field col-span-2"><label>Notes</label><input id="fu-notes" class="input" placeholder="e.g. Check medicine response, next therapy..." /></div>' +
+          '<div class="col-span-2" style="display:flex;justify-content:flex-end;gap:8px">' +
+            '<button type="button" class="btn btn-outline" onclick="closeModal()">Cancel</button>' +
+            '<button type="submit" class="btn btn-primary">Save Follow-up</button>' +
+          '</div>' +
+        '</form>'
+      );
+    }
+
+    function saveFollowUp(e) {
+      e.preventDefault();
+      const pid = document.getElementById('fu-pat').value;
+      if (!pid) return showToast('Select a patient', 'error');
+      state.followUps.unshift({
+        id: uid('fu'),
+        patientId: pid,
+        date: document.getElementById('fu-date').value || tomorrowISO(),
+        doctor: document.getElementById('fu-doc').value || DOCTORS[0],
+        notes: document.getElementById('fu-notes').value.trim(),
+        status: 'Pending',
+        reminded: false
+      });
+      saveState(); closeModal(); renderApp();
+      showToast('Follow-up scheduled!');
+    }
+
+    function markFuDone(id) {
+      const f = state.followUps.find(x => x.id === id);
+      if (f) { f.status = 'Done'; saveState(); renderApp(); showToast('Follow-up marked done!'); }
+    }
+
+    function deleteFu(id) {
+      openConfirm('Delete Follow-up', 'Remove this follow-up reminder?', function() {
+        state.followUps = state.followUps.filter(x => x.id !== id);
+        saveState(); renderApp(); showToast('Follow-up removed.');
+      });
+    }
+
+    // =========================================================================
+    // 7. PANCHAKARMA (MANAGEMENT PROGRAMS, 4/7/8/16 SESSIONS & THERAPIES)
+    // =========================================================================
+    function renderPanchakarmaTab() {
+      const activeList = state.panchakarma.filter(p => Number(p.completedDays || 0) < Number(p.totalDays || 1));
+      const compList = state.panchakarma.filter(p => Number(p.completedDays || 0) >= Number(p.totalDays || 1));
+      const pkDues = state.panchakarma.reduce((s, p) => s + Math.max(0, Number(p.totalFee || 0) - Number(p.paidFee || 0)), 0);
+
+      const list = state.panchakarma.filter(p => {
+        const isDone = Number(p.completedDays || 0) >= Number(p.totalDays || 1);
+        if (pkFilter === 'active') return !isDone;
+        if (pkFilter === 'completed') return isDone;
+        return true;
+      });
+
+      return '' +
+        '<div class="kpi-grid">' +
+          '<div class="kpi-card" onclick="pkFilter=\'active\';renderApp()"><div class="kpi-label">Active Patients</div><div class="kpi-val green">' + activeList.length + '</div></div>' +
+          '<div class="kpi-card" onclick="pkFilter=\'completed\';renderApp()"><div class="kpi-label">Completed</div><div class="kpi-val">' + compList.length + '</div></div>' +
+          '<div class="kpi-card"><div class="kpi-label">Panchakarma Dues</div><div class="kpi-val ' + (pkDues > 0 ? 'red' : 'green') + '">' + fmtRs(pkDues) + '</div></div>' +
+          '<div class="kpi-card" onclick="openManageTherapiesModal()"><div class="kpi-label">Therapies List</div><div class="kpi-val amber">' + state.therapies.length + '</div><div class="kpi-foot">Tap to add/manage</div></div>' +
+        '</div>' +
+
+        '<div class="card">' +
+          '<div class="section-head">' +
+            '<div><div class="section-title">🌿 Panchakarma Management Programs</div><div class="section-sub">Program par click karein — therapies aur 4 / 7 / 8 / 16 sessions dekhne ke liye</div></div>' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="openManageTherapiesModal()">+ Add / Manage Therapies</button>' +
+              '<button type="button" class="btn btn-soft btn-sm" onclick="openManageProgramsModal()">+ Add / Manage Programs</button>' +
+              '<button type="button" class="btn btn-orange btn-sm" onclick="openPkModal()">+ Schedule Patient</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="prog-grid">' +
+            state.programs.map(pg =>
+              '<button type="button" class="prog-card" onclick="openProgramDetailsModal(\'' + esc(pg.id) + '\')">' +
+                '<div class="prog-card-title">🌿 ' + esc(pg.name) + '</div>' +
+                '<div class="prog-card-meta">Sessions: ' + esc((pg.sessionOptions || [4, 7, 8, 16]).join(' / ')) + ' • ' + (pg.therapies ? pg.therapies.length : 0) + ' Therapies</div>' +
+              '</button>'
+            ).join('') +
+            '<button type="button" class="prog-card" style="border-style:dashed;border-color:var(--forest-600)" onclick="openManageProgramsModal()">' +
+              '<div class="prog-card-title">+ Other (Add New Program)</div>' +
+              '<div class="prog-card-meta">Apna naya management program banayein</div>' +
+            '</button>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="card">' +
+          '<div class="section-head">' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+              '<button type="button" class="btn btn-sm ' + (pkFilter === 'all' ? 'btn-primary' : 'btn-outline') + '" onclick="pkFilter=\'all\';renderApp()">All (' + state.panchakarma.length + ')</button>' +
+              '<button type="button" class="btn btn-sm ' + (pkFilter === 'active' ? 'btn-primary' : 'btn-outline') + '" onclick="pkFilter=\'active\';renderApp()">Active (' + activeList.length + ')</button>' +
+              '<button type="button" class="btn btn-sm ' + (pkFilter === 'completed' ? 'btn-primary' : 'btn-outline') + '" onclick="pkFilter=\'completed\';renderApp()">Completed (' + compList.length + ')</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="item-list">' +
+            (list.map(pk => {
+              const p = getPatient(pk.patientId);
+              const done = Number(pk.completedDays || 0);
+              const total = Math.max(1, Number(pk.totalDays || 1));
+              const pct = Math.min(100, Math.round((done / total) * 100));
+              const due = Math.max(0, Number(pk.totalFee || 0) - Number(pk.paidFee || 0));
+              return '<div class="item-row">' +
+                '<div class="item-main">' +
+                  '<div class="item-title">' + esc(p.name) + ' <span class="badge ' + (done >= total ? 'badge-green' : 'badge-amber') + '">' + done + ' / ' + total + ' Sessions</span> ' + (due > 0 ? '<span class="badge badge-red">Due ' + fmtRs(due) + '</span>' : '<span class="badge badge-green">Paid</span>') + '</div>' +
+                  '<div class="item-meta"><strong>' + esc(pk.program || 'Custom Therapy') + '</strong> • Therapies: ' + esc(pk.therapy || '-') + '</div>' +
+                  '<div class="item-meta">📅 Start: ' + esc(pk.startDate) + ' • 👨‍⚕️ ' + esc(pk.doctor || DOCTORS[0]) + (pk.therapist ? (' • Therapist: ' + esc(pk.therapist)) : '') + '</div>' +
+                  '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
+                '</div>' +
+                '<div class="item-actions">' +
+                  '<button type="button" class="btn btn-outline btn-sm" onclick="stepPkDay(\'' + esc(pk.id) + '\', -1)">-1 Day</button>' +
+                  '<button type="button" class="btn btn-primary btn-sm" onclick="stepPkDay(\'' + esc(pk.id) + '\', 1)">+1 Day</button>' +
+                  (due > 0 ? '<button type="button" class="btn btn-amber btn-sm" onclick="collectPkDue(\'' + esc(pk.id) + '\')">Collect ' + fmtRs(due) + '</button>' : '') +
+                  '<button type="button" class="btn btn-outline btn-sm" onclick="openPkModal(\'' + esc(pk.id) + '\')">Edit</button>' +
+                  '<button type="button" class="btn btn-danger btn-sm" onclick="deletePk(\'' + esc(pk.id) + '\')">✕</button>' +
+                '</div>' +
+              '</div>';
+            }).join('') || '<p class="section-sub">No Panchakarma records found.</p>') +
+          '</div>' +
+        '</div>';
+    }
+
+    function openProgramDetailsModal(progId) {
+      const pg = state.programs.find(x => x.id === progId);
+      if (!pg) return;
+      const sessions = pg.sessionOptions || [4, 7, 8, 16];
+      const therapies = pg.therapies || [];
+      openModal(pg.name, '' +
+        '<div style="margin-bottom:14px">' +
+          '<div class="section-title" style="font-size:13px;margin-bottom:6px">Included Therapies (' + therapies.length + ')</div>' +
+          '<div style="display:flex;flex-wrap:wrap;gap:6px">' +
+            (therapies.map(t => '<span class="badge badge-green">' + esc(t) + '</span>').join('') || '<span class="section-sub">No therapies listed</span>') +
+          '</div>' +
+        '</div>' +
+        '<div style="margin-bottom:14px">' +
+          '<div class="section-title" style="font-size:13px;margin-bottom:8px">Choose Sessions to Schedule Patient:</div>' +
+          '<div style="display:flex;flex-wrap:wrap;gap:8px">' +
+            sessions.map(s =>
+              '<button type="button" class="btn btn-primary" onclick="openPkModal(null, \'' + esc(pg.id) + '\', ' + Number(s) + ')">' + Number(s) + ' Sessions</button>'
+            ).join('') +
+            '<button type="button" class="btn btn-outline" onclick="openPkModal(null, \'' + esc(pg.id) + '\', ' + Number(pg.defaultSessions || 7) + ')">Custom Sessions</button>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    function openPkModal(editId, preProgId, preSessions) {
+      const pk = editId ? state.panchakarma.find(x => x.id === editId) : null;
+      const preProg = preProgId ? state.programs.find(x => x.id === preProgId) : null;
+      const selProgName = pk ? (pk.program || '') : (preProg ? preProg.name : '');
+      const selTherapies = pk ? (pk.therapy || '') : (preProg ? (preProg.therapies || []).join(', ') : (state.therapies[0] ? state.therapies[0].name : ''));
+      const selDays = pk ? (pk.totalDays || 7) : (preSessions || (preProg ? preProg.defaultSessions : 7));
+
+      openModal(pk ? 'Edit Panchakarma Session' : 'Schedule Panchakarma Patient', '' +
+        '<form onsubmit="savePk(event, \'' + esc(editId || '') + '\')" class="form-grid">' +
+          '<div class="field col-span-2"><label>Select Patient *</label><select id="pk-pat" class="select" required>' + patientOptionsHtml(pk ? pk.patientId : '') + '</select></div>' +
+          '<div class="field col-span-2">' +
+            '<label>Management Program</label>' +
+            '<select id="pk-prog" class="select" onchange="onPkProgramSelect(this.value)">' +
+              '<option value="">-- Custom / Single Therapy --</option>' +
+              state.programs.map(pg => '<option value="' + esc(pg.name) + '" ' + (selProgName === pg.name ? 'selected' : '') + '>' + esc(pg.name) + '</option>').join('') +
+              '<option value="__other__">+ Other (Add New Program)</option>' +
+            '</select>' +
+          '</div>' +
+          '<div id="pk-other-prog-wrap" class="field col-span-2" style="display:none"><label>New Program Name</label><input id="pk-other-prog" class="input" placeholder="e.g. PCOD Management Program" /></div>' +
+          '<div class="field col-span-2">' +
+            '<label>Therapies (Select or type multiple)</label>' +
+            '<input id="pk-therapy" class="input" required value="' + esc(selTherapies) + '" placeholder="e.g. Abhyanga & Swedana, Shirodhara" />' +
+            '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">' +
+              state.therapies.slice(0, 8).map(t =>
+                '<button type="button" class="btn btn-outline btn-sm" onclick="appendPkTherapy(\'' + esc(t.name) + '\')">+ ' + esc(t.name) + '</button>'
+              ).join('') +
+            '</div>' +
+          '</div>' +
+          '<div class="field">' +
+            '<label>Total Sessions / Days *</label>' +
+            '<input id="pk-days" class="input" type="number" min="1" required value="' + esc(selDays) + '" />' +
+            '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">' +
+              [4, 7, 8, 16].map(n => '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'pk-days\').value=' + n + '">' + n + ' Days</button>').join('') +
+            '</div>' +
+          '</div>' +
+          '<div class="field"><label>Start Date</label><input id="pk-start" class="input" type="date" value="' + esc(pk ? pk.startDate : todayISO()) + '" /></div>' +
+          '<div class="field"><label>Doctor</label><select id="pk-doc" class="select">' + doctorOptionsHtml(pk ? pk.doctor : DOCTORS[0]) + '</select></div>' +
+          '<div class="field"><label>Therapist Name</label><input id="pk-therapist" class="input" value="' + esc(pk ? pk.therapist : '') + '" placeholder="Therapist name" /></div>' +
+          '<div class="field"><label>Total Package Fee (₹)</label><input id="pk-fee" class="input" type="number" min="0" value="' + esc(pk ? pk.totalFee : 0) + '" /></div>' +
+          '<div class="field"><label>Paid Now (₹)</label><input id="pk-paid" class="input" type="number" min="0" value="' + esc(pk ? pk.paidFee : 0) + '" /></div>' +
+          '<div class="field col-span-2"><label>Notes</label><input id="pk-notes" class="input" value="' + esc(pk ? pk.notes : '') + '" placeholder="Optional clinical notes..." /></div>' +
+          '<div class="col-span-2" style="display:flex;justify-content:flex-end;gap:8px">' +
+            '<button type="button" class="btn btn-outline" onclick="closeModal()">Cancel</button>' +
+            '<button type="submit" class="btn btn-orange">' + (pk ? 'Update Session' : 'Save & Schedule') + '</button>' +
+          '</div>' +
+        '</form>'
+      );
+    }
+
+    function onPkProgramSelect(val) {
+      const wrap = document.getElementById('pk-other-prog-wrap');
+      if (wrap) wrap.style.display = val === '__other__' ? '' : 'none';
+      const pg = state.programs.find(x => x.name === val);
+      if (pg) {
+        const thEl = document.getElementById('pk-therapy');
+        const dyEl = document.getElementById('pk-days');
+        if (thEl && pg.therapies && pg.therapies.length) thEl.value = pg.therapies.join(', ');
+        if (dyEl && pg.defaultSessions) dyEl.value = pg.defaultSessions;
+      }
+    }
+
+    function appendPkTherapy(name) {
+      const el = document.getElementById('pk-therapy');
+      if (!el) return;
+      const cur = el.value.trim();
+      if (!cur) el.value = name;
+      else if (cur.toLowerCase().indexOf(name.toLowerCase()) === -1) el.value = cur + ', ' + name;
+    }
+
+    function savePk(e, editId) {
+      e.preventDefault();
+      const pid = document.getElementById('pk-pat').value;
+      if (!pid) return showToast('Select a patient', 'error');
+
+      let progName = document.getElementById('pk-prog').value;
+      const therapyVal = document.getElementById('pk-therapy').value.trim();
+      const totalDays = Math.max(1, Number(document.getElementById('pk-days').value || 7));
+
+      if (progName === '__other__') {
+        progName = (document.getElementById('pk-other-prog').value || '').trim();
+        if (progName && !state.programs.some(x => x.name.toLowerCase() === progName.toLowerCase())) {
+          state.programs.push({
+            id: uid('pg'),
+            name: progName,
+            defaultSessions: totalDays,
+            sessionOptions: [4, 7, 8, 16],
+            therapies: therapyVal ? therapyVal.split(',').map(s => s.trim()).filter(Boolean) : []
+          });
+        }
+      }
+
+      const totalFee = Number(document.getElementById('pk-fee').value || 0);
+      const paidFee = Math.min(totalFee, Math.max(0, Number(document.getElementById('pk-paid').value || 0)));
+
+      const data = {
+        patientId: pid,
+        program: progName || 'Custom Therapy',
+        therapy: therapyVal,
+        startDate: document.getElementById('pk-start').value || todayISO(),
+        totalDays: totalDays,
+        doctor: document.getElementById('pk-doc').value || DOCTORS[0],
+        therapist: document.getElementById('pk-therapist').value.trim(),
+        totalFee: totalFee,
+        paidFee: paidFee,
+        notes: document.getElementById('pk-notes').value.trim()
+      };
+
+      if (editId) {
+        const ex = state.panchakarma.find(x => x.id === editId);
+        if (ex) Object.assign(ex, data);
+        showToast('Panchakarma updated!');
+      } else {
+        state.panchakarma.unshift(Object.assign({ id: uid('pk'), completedDays: 0 }, data));
+        if (totalFee > 0) {
+          state.bills.unshift({
+            id: uid('b'),
+            invoiceNo: generateInvoiceNo(),
+            patientId: pid,
+            date: data.startDate,
+            type: 'Panchakarma',
+            items: data.program + ' — ' + data.therapy + ' (' + totalDays + ' Sessions)',
+            total: totalFee,
+            paid: paidFee,
+            mode: paidFee > 0 ? 'Cash' : 'Unpaid'
+          });
+        }
+        showToast('Panchakarma scheduled!');
+      }
+
+      saveState(); closeModal(); renderApp();
+    }
+
+    function stepPkDay(id, delta) {
+      const pk = state.panchakarma.find(x => x.id === id);
+      if (!pk) return;
+      pk.completedDays = Math.max(0, Math.min(Number(pk.totalDays || 1), Number(pk.completedDays || 0) + delta));
+      saveState(); renderApp();
+      showToast('Progress updated: ' + pk.completedDays + '/' + pk.totalDays + ' sessions');
+    }
+
+    function collectPkDue(id) {
+      const pk = state.panchakarma.find(x => x.id === id);
+      if (!pk) return;
+      const due = Math.max(0, Number(pk.totalFee || 0) - Number(pk.paidFee || 0));
+      pk.paidFee = pk.totalFee;
+      if (due > 0) {
+        state.bills.unshift({
+          id: uid('b'),
+          invoiceNo: generateInvoiceNo(),
+          patientId: pk.patientId,
+          date: todayISO(),
+          type: 'Panchakarma',
+          items: 'Panchakarma Balance — ' + (pk.program || pk.therapy),
+          total: due,
+          paid: due,
+          mode: 'Cash'
+        });
+      }
+      saveState(); renderApp();
+      showToast('Panchakarma due collected!');
+    }
+
+    function deletePk(id) {
+      openConfirm('Delete Panchakarma', 'Remove this Panchakarma schedule?', function() {
+        state.panchakarma = state.panchakarma.filter(x => x.id !== id);
+        saveState(); renderApp(); showToast('Panchakarma record deleted.');
+      });
+    }
+
+    function openManageTherapiesModal() {
+      openModal('Add / Manage Therapies', '' +
+        '<form onsubmit="addNewTherapy(event)" class="form-grid" style="margin-bottom:16px">' +
+          '<div class="field"><label>Therapy Name *</label><input id="new-th-name" class="input" required placeholder="e.g. Pizhichil, Netra Tarpana" /></div>' +
+          '<div class="field"><label>Default Days</label><input id="new-th-days" class="input" type="number" min="1" value="7" /></div>' +
+          '<div class="col-span-2"><button type="submit" class="btn btn-primary">+ Add Therapy</button></div>' +
+        '</form>' +
+        '<div class="item-list">' +
+          state.therapies.map(t =>
+            '<div class="item-row" style="padding:8px 10px">' +
+              '<div class="item-main"><div class="item-title" style="font-size:13px">' + esc(t.name) + '</div><div class="item-meta">Default: ' + Number(t.defaultDays || 7) + ' Days</div></div>' +
+              '<button type="button" class="btn btn-danger btn-sm" onclick="removeTherapy(\'' + esc(t.id) + '\')">✕</button>' +
+            '</div>'
+          ).join('') +
+        '</div>'
+      );
+    }
+
+    function addNewTherapy(e) {
+      e.preventDefault();
+      const name = document.getElementById('new-th-name').value.trim();
+      const days = Math.max(1, Number(document.getElementById('new-th-days').value || 7));
+      if (!name) return;
+      state.therapies.unshift({ id: uid('th'), name: name, defaultDays: days });
+      saveState(); openManageTherapiesModal(); renderApp();
+      showToast('Therapy added!');
+    }
+
+    function removeTherapy(id) {
+      state.therapies = state.therapies.filter(x => x.id !== id);
+      saveState(); openManageTherapiesModal(); renderApp();
+    }
+
+    function openManageProgramsModal() {
+      openModal('Add / Manage Programs', '' +
+        '<form onsubmit="addNewProgram(event)" class="form-grid" style="margin-bottom:16px">' +
+          '<div class="field col-span-2"><label>Program Name *</label><input id="new-pg-name" class="input" required placeholder="e.g. Diabetes Care Program, PCOD Care" /></div>' +
+          '<div class="field col-span-2"><label>Therapies (comma separated)</label><input id="new-pg-th" class="input" placeholder="e.g. Udvartana, Virechana Karma, Abhyanga" /></div>' +
+          '<div class="field"><label>Default Sessions</label><input id="new-pg-days" class="input" type="number" min="1" value="8" /></div>' +
+          '<div class="field" style="display:flex;align-items:flex-end"><button type="submit" class="btn btn-primary" style="width:100%">+ Add Program</button></div>' +
+        '</form>' +
+        '<div class="item-list">' +
+          state.programs.map(pg =>
+            '<div class="item-row" style="padding:8px 10px">' +
+              '<div class="item-main"><div class="item-title" style="font-size:13px">' + esc(pg.name) + '</div><div class="item-meta">' + esc((pg.therapies || []).join(', ')) + '</div></div>' +
+              '<button type="button" class="btn btn-danger btn-sm" onclick="removeProgram(\'' + esc(pg.id) + '\')">✕</button>' +
+            '</div>'
+          ).join('') +
+        '</div>'
+      );
+    }
+
+    function addNewProgram(e) {
+      e.preventDefault();
+      const name = document.getElementById('new-pg-name').value.trim();
+      const thStr = document.getElementById('new-pg-th').value.trim();
+      const days = Math.max(1, Number(document.getElementById('new-pg-days').value || 8));
+      if (!name) return;
+      state.programs.push({
+        id: uid('pg'),
+        name: name,
+        defaultSessions: days,
+        sessionOptions: [4, 7, 8, 16],
+        therapies: thStr ? thStr.split(',').map(s => s.trim()).filter(Boolean) : []
+      });
+      saveState(); openManageProgramsModal(); renderApp();
+      showToast('Management Program added!');
+    }
+
+    function removeProgram(id) {
+      state.programs = state.programs.filter(x => x.id !== id);
+      saveState(); openManageProgramsModal(); renderApp();
+    }
+
+    // =========================================================================
+    // 8. MEDICINE DISPENSING & STOCK (UNIT BASED: gm, Qty, ml, Unit)
+    // =========================================================================
+    function renderMedicinesListHtml() {
+      const q = medSearch.trim().toLowerCase();
+      const list = state.medicines
+        .filter(m => !q || String(m.name || '').toLowerCase().includes(q))
+        .slice()
+        .sort((a, b) =>
+          String(a.name || '').trim().localeCompare(String(b.name || '').trim(), undefined, { sensitivity: 'base' })
+        );
+      return list.map(m => {
+        const unit = getMedUnit(m);
+        const isLow = Number(m.stock || 0) <= Number(m.minStock || 100);
+        return '<div class="item-row">' +
+          '<div class="item-main">' +
+            '<div class="item-title">' + esc(m.name) + ' <span class="badge ' + (isLow ? 'badge-red' : 'badge-green') + '">' + esc(fmtMedStock(m.stock, unit)) + '</span></div>' +
+            '<div class="item-meta">Unit: <strong>' + esc(unit) + '</strong> • Low Stock Alert: ' + esc(fmtMedStock(m.minStock != null ? m.minStock : 100, unit)) + '</div>' +
+          '</div>' +
+          '<div class="item-actions">' +
+            '<button type="button" class="btn btn-outline btn-sm" onclick="openQuickDeductModal(\'' + esc(m.id) + '\')">- Minus ' + esc(unit) + '</button>' +
+            '<button type="button" class="btn btn-soft btn-sm" onclick="restockMed(\'' + esc(m.id) + '\', 1000)">+1000 ' + esc(unit) + '</button>' +
+            '<button type="button" class="btn btn-outline btn-sm" onclick="openMedModal(\'' + esc(m.id) + '\')">Edit</button>' +
+            '<button type="button" class="btn btn-danger btn-sm" onclick="deleteMed(\'' + esc(m.id) + '\')">✕</button>' +
+          '</div>' +
+        '</div>';
+      }).join('') || '<p class="section-sub">No medicines found.</p>';
+    }
+
+    function updateMedicinesList() {
+      const container = document.getElementById('medicines-list-container');
+      if (container) container.innerHTML = renderMedicinesListHtml();
+    }
+
+    function renderPharmacyTab() {
+      return '' +
+        '<div class="card">' +
+          '<div class="section-head">' +
+            '<div><div class="section-title">💊 Ayurvedic Medicine Stock (' + state.medicines.length + ')</div><div class="section-sub">Churna (gm), Tablets (Qty), Kwath / Syrup / Oil (ml) &amp; auto-minus on dispensing</div></div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+              '<button type="button" class="btn btn-amber" onclick="openDispenseModal()">+ Medicine Dispensing</button>' +
+              '<button type="button" class="btn btn-primary" onclick="openMedModal()">+ Add Medicine</button>' +
+            '</div>' +
+          '</div>' +
+          '<div style="margin-bottom:14px">' +
+            '<input id="med-search-input" class="input" type="search" placeholder="Search medicine name..." value="' + esc(medSearch) + '" oninput="medSearch=this.value;updateMedicinesList()" />' +
+          '</div>' +
+          '<div id="medicines-list-container" class="item-list">' +
+            renderMedicinesListHtml() +
+          '</div>' +
+        '</div>';
+    }
+
+    function autoSelectMedUnit(nameVal) {
+      const unitEl = document.getElementById('med-unit');
+      if (!unitEl || unitEl.dataset.manual === '1') return;
+      unitEl.value = inferMedUnit(nameVal);
+    }
+
+    function openMedModal(editId) {
+      const m = editId ? state.medicines.find(x => x.id === editId) : null;
+      const curUnit = m ? getMedUnit(m) : 'gm';
+      const unitOptions = [
+        { val: 'gm', label: 'gm (Gram — Churna / Powder)' },
+        { val: 'Qty', label: 'Qty (Quantity — Tablets / Vati / Capsules)' },
+        { val: 'ml', label: 'ml (Kwath / Kadha / Syrup / Oil)' },
+        { val: 'Unit', label: 'Unit (Bottle / Pack / Other)' }
+      ];
+      openModal(m ? 'Edit Medicine Stock & Unit' : 'Add New Medicine', '' +
+        '<form onsubmit="saveMedicine(event, \'' + esc(editId || '') + '\')" class="form-grid">' +
+          '<div class="field col-span-2"><label>Medicine Name *</label><input id="med-name" class="input" required value="' + esc(m ? m.name : '') + '" oninput="' + (m ? '' : 'autoSelectMedUnit(this.value)') + '" placeholder="e.g. Ashwagandha Churna, Dashmool Kwath, Guggulu..." /></div>' +
+          '<div class="field col-span-2">' +
+            '<label>Measurement Unit *</label>' +
+            '<select id="med-unit" class="select" onchange="this.dataset.manual=\'1\'">' +
+              unitOptions.map(o => '<option value="' + esc(o.val) + '" ' + (curUnit === o.val ? 'selected' : '') + '>' + esc(o.label) + '</option>').join('') +
+            '</select>' +
+          '</div>' +
+          '<div class="field col-span-2">' +
+            '<label>Stock Value * (e.g. 500, 1000, 2000, 3000)</label>' +
+            '<input id="med-stock" class="input" type="number" min="0" required value="' + esc(m ? m.stock : 1000) + '" />' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'med-stock\').value=500">500</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'med-stock\').value=1000">1000</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'med-stock\').value=2000">2000</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'med-stock\').value=3000">3000</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'med-stock\').value=5000">5000</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="field col-span-2"><label>Low Stock Alert Threshold</label><input id="med-min" class="input" type="number" min="0" value="' + esc(m ? (m.minStock != null ? m.minStock : 100) : 100) + '" /></div>' +
+          '<div class="col-span-2" style="display:flex;justify-content:flex-end;gap:8px">' +
+            '<button type="button" class="btn btn-outline" onclick="closeModal()">Cancel</button>' +
+            '<button type="submit" class="btn btn-primary">' + (m ? 'Update Medicine' : 'Save Medicine') + '</button>' +
+          '</div>' +
+        '</form>'
+      );
+    }
+
+    function saveMedicine(e, editId) {
+      e.preventDefault();
+      const data = {
+        name: document.getElementById('med-name').value.trim(),
+        unit: document.getElementById('med-unit').value || 'Qty',
+        stock: Number(document.getElementById('med-stock').value || 0),
+        minStock: Number(document.getElementById('med-min').value || 100)
+      };
+      if (!data.name) return;
+      if (editId) {
+        const ex = state.medicines.find(x => x.id === editId);
+        if (ex) Object.assign(ex, data);
+        showToast('Medicine updated!');
+      } else {
+        state.medicines.unshift(Object.assign({ id: uid('m') }, data));
+        showToast('Medicine added to stock!');
+      }
+      saveState(); closeModal(); renderApp();
+    }
+
+    function openQuickDeductModal(id) {
+      const m = state.medicines.find(x => x.id === id);
+      if (!m) return;
+      const unit = getMedUnit(m);
+      openModal('Minus Daily Stock — ' + m.name, '' +
+        '<form onsubmit="applyQuickDeduct(event, \'' + esc(m.id) + '\')" class="form-grid">' +
+          '<div class="field col-span-2"><div class="item-meta">Current Stock: <strong>' + esc(fmtMedStock(m.stock, unit)) + '</strong></div></div>' +
+          '<div class="field col-span-2">' +
+            '<label>Amount to Minus (' + esc(unit) + ')</label>' +
+            '<input id="deduct-qty" class="input" type="number" min="1" required value="60" />' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'deduct-qty\').value=30">30 ' + esc(unit) + '</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'deduct-qty\').value=60">60 ' + esc(unit) + '</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'deduct-qty\').value=80">80 ' + esc(unit) + '</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'deduct-qty\').value=100">100 ' + esc(unit) + '</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'deduct-qty\').value=200">200 ' + esc(unit) + '</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="col-span-2" style="display:flex;justify-content:flex-end;gap:8px">' +
+            '<button type="button" class="btn btn-outline" onclick="closeModal()">Cancel</button>' +
+            '<button type="submit" class="btn btn-amber">Minus from Stock</button>' +
+          '</div>' +
+        '</form>'
+      );
+    }
+
+    function applyQuickDeduct(e, id) {
+      e.preventDefault();
+      const m = state.medicines.find(x => x.id === id);
+      if (!m) return;
+      const unit = getMedUnit(m);
+      const qty = Math.max(1, Number(document.getElementById('deduct-qty').value || 0));
+      m.stock = Math.max(0, Number(m.stock || 0) - qty);
+      saveState(); closeModal(); renderApp();
+      showToast('Minus ' + qty + ' ' + unit + ' from ' + m.name + ' (Remaining: ' + fmtMedStock(m.stock, unit) + ')');
+    }
+
+    function restockMed(id, qty) {
+      const m = state.medicines.find(x => x.id === id);
+      if (!m) return;
+      const unit = getMedUnit(m);
+      m.stock = Number(m.stock || 0) + qty;
+      saveState(); renderApp();
+      showToast('Added +' + qty + ' ' + unit + ' to ' + m.name + ' (Total: ' + fmtMedStock(m.stock, unit) + ')');
+    }
+
+    function deleteMed(id) {
+      openConfirm('Delete Medicine', 'Remove this medicine from inventory?', function() {
+        state.medicines = state.medicines.filter(x => x.id !== id);
+        saveState(); renderApp(); showToast('Medicine removed.');
+      });
+    }
+
+    function updateDispenseUnitLabel() {
+      const sel = document.getElementById('disp-med');
+      const lbl = document.getElementById('disp-qty-label');
+      if (!sel || !lbl) return;
+      const med = state.medicines.find(m => m.id === sel.value);
+      const unit = getMedUnit(med);
+      lbl.textContent = 'Dispense (' + unit + ')';
+    }
+
+    function openDispenseModal(prePatientId) {
+      dispenseCart = [];
+      const nextInv = peekNextInvoiceNo();
+      const firstUnit = state.medicines.length ? getMedUnit(state.medicines[0]) : 'Qty';
+      openModal('Medicine Dispensing & Bill', '' +
+        '<form onsubmit="saveDispensing(event)" class="form-grid">' +
+          '<div class="field"><label>Invoice Number</label><input id="disp-inv" class="input" value="' + esc(nextInv) + '" placeholder="SS-INV-1001" /></div>' +
+          '<div class="field"><label>Select Patient *</label><select id="disp-pat" class="select" required>' + patientOptionsHtml(prePatientId || '') + '</select></div>' +
+          '<div class="field"><label>Select Medicine (Available Stock)</label><select id="disp-med" class="select" onchange="updateDispenseUnitLabel()">' +
+            state.medicines.map(m => '<option value="' + esc(m.id) + '">' + esc(m.name) + ' (' + esc(fmtMedStock(m.stock, getMedUnit(m))) + ')</option>').join('') +
+          '</select></div>' +
+          '<div class="field">' +
+            '<label id="disp-qty-label">Dispense (' + esc(firstUnit) + ')</label>' +
+            '<div style="display:flex;gap:6px"><input id="disp-qty" class="input" type="number" min="1" value="60" /><button type="button" class="btn btn-soft" onclick="addDispenseItem()">+ Add</button></div>' +
+            '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'disp-qty\').value=30">30</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'disp-qty\').value=60">60</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'disp-qty\').value=80">80</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'disp-qty\').value=100">100</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'disp-qty\').value=200">200</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="field col-span-2"><label>Selected Medicines (Internal Stock Deduction Only)</label><div id="disp-cart-list" class="item-list"><p class="section-sub">No medicines added yet.</p></div></div>' +
+          '<div class="field"><label>Total Dispensing Bill (₹) *</label><input id="disp-total" class="input" type="number" min="0" required value="0" oninput="document.getElementById(\'disp-paid\').value=this.value" /></div>' +
+          '<div class="field"><label>Paid Now (₹)</label><input id="disp-paid" class="input" type="number" min="0" value="0" /></div>' +
+          '<div class="field"><label>Payment Mode</label><select id="disp-mode" class="select"><option>Cash</option><option>UPI</option><option>Card</option><option>Unpaid</option></select></div>' +
+          '<div class="field"><label>Dispensing Note (Optional)</label><input id="disp-note" class="input" placeholder="e.g. 15 Days Course" /></div>' +
+          '<div class="field col-span-2" style="background:#fef9ec;border:1px solid #fde68a;border-radius:10px;padding:9px 11px;font-size:12px;color:#92400e">' +
+            '🔒 <strong>Privacy Note:</strong> Patient ki Receipt aur WhatsApp message mein medicine ka naam <strong>nahi jayega</strong> — sirf <em>"Ayurvedic Medicine Dispensing"</em> aur bill amount dikhega.' +
+          '</div>' +
+          '<div class="col-span-2" style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">' +
+            '<button type="button" class="btn btn-outline" onclick="closeModal()">Cancel</button>' +
+            '<button type="submit" class="btn btn-amber">Save Bill &amp; Open Receipt</button>' +
+          '</div>' +
+        '</form>'
+      );
+    }
+
+    function addDispenseItem() {
+      const medId = document.getElementById('disp-med').value;
+      const qty = Math.max(1, Number(document.getElementById('disp-qty').value || 1));
+      const med = state.medicines.find(m => m.id === medId);
+      if (!med) return;
+      const unit = getMedUnit(med);
+      const ex = dispenseCart.find(c => c.medId === medId);
+      if (ex) ex.qty += qty;
+      else dispenseCart.push({ medId: med.id, name: med.name, qty: qty, unit: unit });
+      renderDispenseCart();
+    }
+
+    function removeDispenseItem(idx) {
+      dispenseCart.splice(idx, 1);
+      renderDispenseCart();
+    }
+
+    function renderDispenseCart() {
+      const el = document.getElementById('disp-cart-list');
+      if (!el) return;
+      if (!dispenseCart.length) {
+        el.innerHTML = '<p class="section-sub">No medicines added yet.</p>';
+        return;
+      }
+      el.innerHTML = dispenseCart.map((c, idx) =>
+        '<div class="item-row" style="padding:8px 10px">' +
+          '<div class="item-main"><div class="item-title" style="font-size:13px">' + esc(c.name) + ' — ' + esc(fmtMedStock(c.qty, c.unit || 'Qty')) + '</div></div>' +
+          '<button type="button" class="btn btn-danger btn-sm" onclick="removeDispenseItem(' + idx + ')">✕</button>' +
+        '</div>'
+      ).join('');
+    }
+
+    function saveDispensing(e) {
+      e.preventDefault();
+      const patientId = document.getElementById('disp-pat').value;
+      if (!patientId) return showToast('Select a patient', 'error');
+      if (!dispenseCart.length) return showToast('Add at least 1 medicine', 'error');
+
+      dispenseCart.forEach(c => {
+        const med = state.medicines.find(m => m.id === c.medId);
+        if (med) med.stock = Math.max(0, Number(med.stock || 0) - c.qty);
+      });
+
+      const total = Number(document.getElementById('disp-total').value || 0);
+      const mode = document.getElementById('disp-mode').value;
+      const paidVal = mode === 'Unpaid' ? 0 : Number(document.getElementById('disp-paid').value || 0);
+      const note = (document.getElementById('disp-note').value || '').trim();
+      const invInput = (document.getElementById('disp-inv') ? document.getElementById('disp-inv').value : '').trim();
+      const autoInv = peekNextInvoiceNo();
+      const finalInv = invInput || generateInvoiceNo();
+      if (invInput && invInput === autoInv) {
+        generateInvoiceNo();
+      } else if (invInput) {
+        const m = invInput.match(/(\d+)$/);
+        if (m) {
+          const num = parseInt(m[1], 10);
+          if (!isNaN(num) && num >= Number(state.nextInvoiceNo || 1001)) {
+            state.nextInvoiceNo = num + 1;
+          }
+        }
+      }
+
+      const newBill = {
+        id: uid('b'),
+        invoiceNo: finalInv,
+        patientId: patientId,
+        date: todayISO(),
+        type: 'Dispensing',
+        items: 'Ayurvedic Medicine Dispensing' + (note ? ' (' + note + ')' : ''),
+        internalMedicines: dispenseCart.map(c => c.name + ' (' + fmtMedStock(c.qty, c.unit || 'Qty') + ')').join(', '),
+        total: total,
+        paid: Math.min(total, Math.max(0, paidVal)),
+        mode: mode
+      };
+      state.bills.unshift(newBill);
+
+      saveState(); renderApp();
+      showToast('Stock updated & Dispensing Bill created!');
+      printBill(newBill.id);
+    }
+
+    // =========================================================================
+    // 9. BILLING & DUES
+    // =========================================================================
+    function getPublicBillLabel(b) {
+      if (b.type === 'Dispensing') {
+        if (String(b.items || '').indexOf('Ayurvedic Medicine Dispensing') === 0) return b.items;
+        return 'Ayurvedic Medicine Dispensing';
+      }
+      return b.items || b.type || 'Clinic Service';
+    }
+
+    function buildBillWhatsAppText(b, p) {
+      const due = Math.max(0, Number(b.total || 0) - Number(b.paid || 0));
+      const serviceText = getPublicBillLabel(b);
+      const invoiceNo = b.invoiceNo || ('SS-INV-' + String(b.id || '').slice(-4).toUpperCase());
+      return '' +
+        'Namaste ' + (p.name || 'Patient') + ' ji, 🙏\n' +
+        '*🌿 Srishti Satva Clinic — Payment Receipt*\n' +
+        'R-710, Mahalakshmi Nagar, Indore | Ph: 8109673356\n\n' +
+        '🔢 Invoice No: ' + invoiceNo + '\n' +
+        '📅 Date: ' + (b.date || todayISO()) + '\n' +
+        '🧾 Service: ' + serviceText + '\n' +
+        '💰 Total Amount: ' + fmtRs(b.total) + '\n' +
+        '✅ Paid: ' + fmtRs(b.paid) + ' (' + (b.mode || 'Cash') + ')\n' +
+        (due > 0 ? '⏳ Balance Due: ' + fmtRs(due) + '\n' : '✨ Status: Fully Paid\n') +
+        '\nThank you for visiting Srishti Satva Clinic! 🌿';
+    }
+
+    function sendBillWhatsApp(id) {
+      const b = state.bills.find(x => x.id === id);
+      if (!b) return;
+      const p = getPatient(b.patientId);
+      const cleanPhone = String(p.phone || '').replace(/\D/g, '');
+      if (!cleanPhone) return showToast('Patient mobile number missing!', 'error');
+      const msg = buildBillWhatsAppText(b, p);
+      window.open('https://wa.me/91' + cleanPhone.slice(-10) + '?text=' + encodeURIComponent(msg), '_blank', 'noopener');
+      showToast('WhatsApp receipt message opened!');
+    }
+
+    function copyBillReceipt(id) {
+      const b = state.bills.find(x => x.id === id);
+      if (!b) return;
+      const p = getPatient(b.patientId);
+      copyTextSafe(buildBillWhatsAppText(b, p), 'Receipt message copied!');
+    }
+
+    function renderBillingTab() {
+      const totalRev = state.bills.reduce((s, b) => s + Number(b.paid || 0), 0);
+      const totalDue = state.bills.reduce((s, b) => s + Math.max(0, Number(b.total || 0) - Number(b.paid || 0)), 0);
+      const list = state.bills.filter(b => {
+        const due = Math.max(0, Number(b.total || 0) - Number(b.paid || 0));
+        if (billFilter === 'pending') return due > 0;
+        if (billFilter === 'paid') return due === 0;
+        return true;
+      });
+
+      return '' +
+        '<div class="kpi-grid">' +
+          '<div class="kpi-card"><div class="kpi-label">Total Collected</div><div class="kpi-val green">' + fmtRs(totalRev) + '</div></div>' +
+          '<div class="kpi-card"><div class="kpi-label">Pending Dues</div><div class="kpi-val ' + (totalDue > 0 ? 'red' : 'green') + '">' + fmtRs(totalDue) + '</div></div>' +
+          '<div class="kpi-card"><div class="kpi-label">Total Invoices</div><div class="kpi-val">' + state.bills.length + '</div></div>' +
+        '</div>' +
+        '<div class="card">' +
+          '<div class="section-head">' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+              '<button type="button" class="btn btn-sm ' + (billFilter === 'all' ? 'btn-primary' : 'btn-outline') + '" onclick="billFilter=\'all\';renderApp()">All</button>' +
+              '<button type="button" class="btn btn-sm ' + (billFilter === 'pending' ? 'btn-danger' : 'btn-outline') + '" onclick="billFilter=\'pending\';renderApp()">Pending Dues</button>' +
+              '<button type="button" class="btn btn-sm ' + (billFilter === 'paid' ? 'btn-primary' : 'btn-outline') + '" onclick="billFilter=\'paid\';renderApp()">Paid</button>' +
+            '</div>' +
+            '<button type="button" class="btn btn-amber btn-sm" onclick="openDispenseModal()">+ Medicine Dispensing</button>' +
+          '</div>' +
+          '<div class="item-list">' +
+            (list.map(b => {
+              const pat = getPatient(b.patientId);
+              const due = Math.max(0, Number(b.total || 0) - Number(b.paid || 0));
+              const publicDesc = getPublicBillLabel(b);
+              const invNo = b.invoiceNo || ('SS-INV-' + String(b.id || '').slice(-4).toUpperCase());
+              return '<div class="item-row">' +
+                '<div class="item-main">' +
+                  '<div class="item-title">' + esc(pat.name) + ' <span class="badge badge-amber">' + esc(invNo) + '</span> <span class="badge ' + (due > 0 ? 'badge-red' : 'badge-green') + '">' + (due > 0 ? 'Due ' + fmtRs(due) : 'Paid') + '</span></div>' +
+                  '<div class="item-meta">📅 ' + esc(b.date) + ' • ' + esc(b.type) + ' • ' + esc(publicDesc) + '</div>' +
+                  '<div class="item-meta">Total: <strong>' + fmtRs(b.total) + '</strong> • Paid: ' + fmtRs(b.paid) + ' (' + esc(b.mode || 'Cash') + ')</div>' +
+                '</div>' +
+                '<div class="item-actions">' +
+                  (due > 0 ? '<button type="button" class="btn btn-amber btn-sm" onclick="markBillPaid(\'' + esc(b.id) + '\')">Collect ' + fmtRs(due) + '</button>' : '') +
+                  '<button type="button" class="btn btn-soft btn-sm" onclick="sendBillWhatsApp(\'' + esc(b.id) + '\')">📲 WhatsApp</button>' +
+                  '<button type="button" class="btn btn-outline btn-sm" onclick="printBill(\'' + esc(b.id) + '\')">🧾 Receipt</button>' +
+                  '<button type="button" class="btn btn-danger btn-sm" onclick="deleteBill(\'' + esc(b.id) + '\')">✕</button>' +
+                '</div>' +
+              '</div>';
+            }).join('') || '<p class="section-sub">No bills found.</p>') +
+          '</div>' +
+        '</div>';
+    }
+
+    function markBillPaid(id) {
+      const b = state.bills.find(x => x.id === id);
+      if (!b) return;
+      b.paid = b.total;
+      if (b.mode === 'Unpaid') b.mode = 'Cash';
+      saveState(); renderApp(); showToast('Payment collected!');
+    }
+
+    function deleteBill(id) {
+      openConfirm('Delete Bill', 'Remove this invoice?', function() {
+        state.bills = state.bills.filter(x => x.id !== id);
+        saveState(); renderApp(); showToast('Invoice deleted.');
+      });
+    }
+
+    function printBill(id) {
+      const b = state.bills.find(x => x.id === id);
+      if (!b) return;
+      const p = getPatient(b.patientId);
+      const due = Math.max(0, Number(b.total || 0) - Number(b.paid || 0));
+      const serviceDesc = getPublicBillLabel(b);
+      const invoiceNo = b.invoiceNo || ('SS-INV-' + String(b.id || '').slice(-4).toUpperCase());
+
+      const receiptHtml =
+        '<div style="font-family:sans-serif;max-width:560px;margin:0 auto;border:2px solid #0d3322;padding:18px;border-radius:12px;background:#fff">' +
+          '<div style="border-bottom:2px solid #0d3322;padding-bottom:10px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap">' +
+            '<div>' +
+              '<h2 style="margin:0;color:#0d3322;font-size:18px">🌿 Srishti Satva Clinic</h2>' +
+              '<div style="font-size:11px;color:#555;margin-top:2px">Ayurved &amp; Panchakarma Center<br>R-710, Mahalakshmi Nagar, Indore • Ph: 8109673356</div>' +
+            '</div>' +
+            '<div style="text-align:right;font-size:12px;color:#0d3322">' +
+              '<strong>INVOICE / RECEIPT</strong><br>' +
+              '<span style="color:#0d3322;font-weight:700">Invoice No: ' + esc(invoiceNo) + '</span><br>' +
+              '<span style="color:#555">Date: ' + esc(b.date) + '</span>' +
+            '</div>' +
+          '</div>' +
+          '<div style="font-size:13px;margin-bottom:12px;line-height:1.6">' +
+            '<strong>Patient Name:</strong> ' + esc(p.name) + '<br>' +
+            '<strong>Mobile:</strong> ' + esc(p.phone || '-') +
+          '</div>' +
+          '<div style="margin:12px 0;padding:12px;background:#f8f5ee;border:1px solid #ebe4d5;border-radius:10px;font-size:13px">' +
+            '<div style="display:flex;justify-content:space-between;gap:10px;margin-bottom:6px">' +
+              '<span><strong>Particulars:</strong> ' + esc(serviceDesc) + '</span>' +
+              '<strong>' + fmtRs(b.total) + '</strong>' +
+            '</div>' +
+            '<div style="border-top:1px dashed #dcd2be;padding-top:8px;margin-top:8px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;font-size:13px">' +
+              '<span><strong>Paid:</strong> ' + fmtRs(b.paid) + ' (' + esc(b.mode || 'Cash') + ')</span>' +
+              '<span style="color:' + (due > 0 ? '#dc2626' : '#17583b') + '"><strong>' + (due > 0 ? ('Balance Due: ' + fmtRs(due)) : 'Status: Paid ✓') + '</strong></span>' +
+            '</div>' +
+          '</div>' +
+          '<div style="font-size:11px;color:#666;text-align:center;margin-top:12px">Thank you for choosing Srishti Satva Clinic. Wishing you good health! 🌿</div>' +
+        '</div>';
+
+      document.getElementById('print-area').innerHTML = receiptHtml;
+
+      openModal('Invoice ' + invoiceNo + ' — ' + p.name, '' +
+        receiptHtml +
+        '<div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:14px">' +
+          '<button type="button" class="btn btn-soft" onclick="sendBillWhatsApp(\'' + esc(b.id) + '\')">📲 Send WhatsApp</button>' +
+          '<button type="button" class="btn btn-outline" onclick="copyBillReceipt(\'' + esc(b.id) + '\')">📋 Copy Msg</button>' +
+          '<button type="button" class="btn btn-primary" onclick="window.print()">🖨️ Print / PDF</button>' +
+        '</div>'
+      );
+    }
+
+    // =========================================================================
+    // 10. GOOGLE SHEET & CSV SYNC
+    // =========================================================================
+    function renderSyncTab() {
+      return '' +
+        '<div class="card">' +
+          '<div class="section-head"><div><div class="section-title">🔄 Google Sheet / CSV Patient Import</div><div class="section-sub">Apne purane Srishti Satva patients ko ek saath app mein add karein</div></div></div>' +
+          '<div class="form-grid">' +
+            '<div class="field col-span-2">' +
+              '<label>Option 1: Google Sheet Link (Share → "Anyone with the link" Viewer)</label>' +
+              '<input id="sync-url" class="input" value="' + esc(state.sheetUrl || '') + '" placeholder="https://docs.google.com/spreadsheets/d/..." />' +
+            '</div>' +
+            '<div class="col-span-2" style="display:flex;gap:8px;flex-wrap:wrap">' +
+              '<button type="button" class="btn btn-primary" onclick="fetchGoogleSheet()">⬇️ Fetch &amp; Add Patients</button>' +
+            '</div>' +
+          '</div>' +
+          '<hr style="margin:18px 0;border:none;border-top:1px solid var(--ivory-200)" />' +
+          '<div class="field">' +
+            '<label>Option 2: Upload CSV File (100% Reliable — Google Sheet → Download → .csv)</label>' +
+            '<input type="file" accept=".csv,text/csv" class="input" onchange="handleCsvUpload(this)" />' +
+          '</div>' +
+        '</div>';
+    }
+
+    function parseCsvRows(text) {
+      const rows = [];
+      let row = [], cell = '', inQuotes = false;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i], next = text[i + 1];
+        if (inQuotes) {
+          if (ch === '"' && next === '"') { cell += '"'; i++; }
+          else if (ch === '"') inQuotes = false;
+          else cell += ch;
+        } else {
+          if (ch === '"') inQuotes = true;
+          else if (ch === ',') { row.push(cell.trim()); cell = ''; }
+          else if (ch === '\n' || (ch === '\r' && next === '\n')) {
+            if (ch === '\r') i++;
+            row.push(cell.trim()); rows.push(row); row = []; cell = '';
+          } else if (ch !== '\r') cell += ch;
+        }
+      }
+      if (cell.length || row.length) { row.push(cell.trim()); rows.push(row); }
+      return rows;
+    }
+
+    function importPatientsFromCsvText(csvText) {
+      const rows = parseCsvRows(csvText).filter(r => r.some(c => c !== ''));
+      if (rows.length < 2) return showToast('CSV file mein patients nahi mile.', 'error');
+
+      const headers = rows[0].map(h => h.toLowerCase());
+      const idxName = headers.findIndex(h => h.includes('name'));
+      const idxPhone = headers.findIndex(h => h.includes('mobile') || h.includes('phone') || h.includes('contact'));
+      const idxAge = headers.findIndex(h => h.includes('age'));
+      const idxGender = headers.findIndex(h => h.includes('gender') || h.includes('sex'));
+      const idxAddr = headers.findIndex(h => h.includes('address') || h.includes('city'));
+      const idxCode = headers.findIndex(h => h.includes('id'));
+
+      let added = 0;
+      for (let i = 1; i < rows.length; i++) {
+        const r = rows[i];
+        const name = (idxName >= 0 ? r[idxName] : r[1] || r[0] || '').trim();
+        if (!name || name.toLowerCase() === 'patient name') continue;
+        const phone = (idxPhone >= 0 ? r[idxPhone] : r[2] || '').replace(/\s+/g, '');
+        const dup = state.patients.some(p => (phone && p.phone === phone) || p.name.toLowerCase() === name.toLowerCase());
+        if (dup) continue;
+
+        let rawGender = (idxGender >= 0 ? r[idxGender] : '').trim();
+        if (/fema/i.test(rawGender)) rawGender = 'Female';
+        else if (/male/i.test(rawGender)) rawGender = 'Male';
+
+        state.patients.push({
+          id: uid('pt'),
+          code: (idxCode >= 0 && r[idxCode]) ? r[idxCode] : ('SS-' + (101 + state.patients.length)),
+          name: name,
+          phone: phone,
+          age: idxAge >= 0 ? (r[idxAge] || '') : '',
+          gender: rawGender || 'Other',
+          address: idxAddr >= 0 ? (r[idxAddr] || '') : '',
+          prakriti: '',
+          createdAt: todayISO()
+        });
+        added++;
+      }
+
+      saveState(); renderApp();
+      showToast(added > 0 ? (added + ' patients imported successfully!') : 'All patients already exist in app.');
+    }
+
+    function fetchGoogleSheet() {
+      const url = (document.getElementById('sync-url').value || '').trim();
+      if (!url) return showToast('Please paste Google Sheet link first', 'error');
+      state.sheetUrl = url;
+      saveState();
+      const match = url.match(/\/d\/([a-zA-Z0-9-_]+)/);
+      const csvUrl = match ? ('https://docs.google.com/spreadsheets/d/' + match[1] + '/export?format=csv') : url;
+      showToast('Fetching Google Sheet...', 'warn');
+      fetch(csvUrl)
+        .then(res => { if (!res.ok) throw new Error('Access denied'); return res.text(); })
+        .then(text => importPatientsFromCsvText(text))
+        .catch(() => showToast('Sheet private hai ya blocked hai — CSV Download karke Option 2 se upload karein.', 'error'));
+    }
+
+    function handleCsvUpload(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(ev) { importPatientsFromCsvText(String(ev.target.result || '')); };
+      reader.readAsText(file);
+      input.value = '';
+    }
+
+    // =========================================================================
+    // 11. SETTINGS, BACKUP & 1-TAP DOWNLOAD index.html
+    // =========================================================================
+    function renderSettingsTab() {
+      return '' +
+        '<div class="card">' +
+          '<div class="section-head"><div><div class="section-title">⚙️ Settings, Backup &amp; App File</div><div class="section-sub">Download clean index.html for Netlify or backup your clinic data</div></div></div>' +
+          '<div style="display:flex;flex-direction:column;gap:12px">' +
+            '<div class="item-row">' +
+              '<div class="item-main"><div class="item-title">⬇️ Download App File (index.html)</div><div class="item-meta">Bina copy-paste kiye poori clean index.html file download karein aur Netlify par upload karein</div></div>' +
+              '<button type="button" class="btn btn-orange" onclick="downloadSelfHtml()">Download index.html</button>' +
+            '</div>' +
+            '<div class="item-row">' +
+              '<div class="item-main"><div class="item-title">💾 Download Clinic Backup (JSON)</div><div class="item-meta">Saare patients, OPD, Follow-ups, Panchakarma, Stock aur Bills save karein</div></div>' +
+              '<button type="button" class="btn btn-primary" onclick="downloadBackupJson()">Download Backup</button>' +
+            '</div>' +
+            '<div class="item-row">' +
+              '<div class="item-main"><div class="item-title">📂 Restore Clinic Backup (JSON)</div><div class="item-meta">Doosre device se backup file select karke saara data wapas layein</div></div>' +
+              '<label class="btn btn-soft" style="cursor:pointer">Restore JSON<input type="file" accept=".json,application/json" style="display:none" onchange="restoreBackupJson(this)" /></label>' +
+            '</div>' +
+            '<div class="item-row">' +
+              '<div class="item-main"><div class="item-title">🗑️ Reset Demo Data</div><div class="item-meta">Clear current data and restore default demo entries</div></div>' +
+              '<button type="button" class="btn btn-danger" onclick="resetDemoData()">Reset Data</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>';
+    }
+
+    function downloadSelfHtml() {
+      try {
+        const htmlContent = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+        const blob = new Blob([htmlContent], { type: 'text/html;charset=utf-8' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'index.html';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        showToast('index.html downloaded!');
+      } catch (e) {
+        showToast('Download failed.', 'error');
+      }
+    }
+
+    function downloadBackupJson() {
+      try {
+        const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'srishti-satva-backup-' + todayISO() + '.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        showToast('Backup JSON downloaded!');
+      } catch (e) {
+        showToast('Backup failed.', 'error');
+      }
+    }
+
+    function restoreBackupJson(input) {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = function(ev) {
+        try {
+          const parsed = JSON.parse(String(ev.target.result || '{}'));
+          if (!parsed || typeof parsed !== 'object') throw new Error('Invalid');
+          state = Object.assign(createDefaultState(), parsed);
+          saveState(); renderApp();
+          showToast('Clinic backup restored!');
+        } catch (err) {
+          showToast('Invalid JSON backup file.', 'error');
+        }
+      };
+      reader.readAsText(file);
+      input.value = '';
+    }
+
+    function resetDemoData() {
+      openConfirm('Reset All Data', 'Are you sure you want to reset all data to default demo?', function() {
+        state = createDefaultState();
+        saveState(); renderApp();
+        showToast('Demo data restored.');
+      });
+    }
+
+    // =========================================================================
+    // 12. MAIN RENDER LOOP
+    // =========================================================================
+    function renderApp() {
+      try {
+        renderNavigation();
+        const main = document.getElementById('app-main');
+        const tab = state.activeTab || 'dashboard';
+        if (tab === 'dashboard') main.innerHTML = renderDashboard();
+        else if (tab === 'patients') main.innerHTML = renderPatientsTab();
+        else if (tab === 'followups') main.innerHTML = renderFollowUpsTab();
+        else if (tab === 'panchakarma') main.innerHTML = renderPanchakarmaTab();
+        else if (tab === 'pharmacy') main.innerHTML = renderPharmacyTab();
+        else if (tab === 'billing') main.innerHTML = renderBillingTab();
+        else if (tab === 'sync') main.innerHTML = renderSyncTab();
+        else if (tab === 'settings') main.innerHTML = renderSettingsTab();
+        else main.innerHTML = renderDashboard();
+      } catch (err) {
+        document.getElementById('app-main').innerHTML = '<div class="card"><strong>Error:</strong> ' + esc(err.message) + '</div>';
+      }
+    }
+
+    window.addEventListener('DOMContentLoaded', renderApp);
+    if (document.readyState === 'interactive' || document.readyState === 'complete') renderApp();
+  </script>
+
+
+</body></html>
