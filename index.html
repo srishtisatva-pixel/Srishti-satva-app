@@ -5,6 +5,63 @@
     navigator.serviceWorker.register('sw.js');
   }
 </script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script>
+  (function() {
+    const firebaseConfig = {
+      apiKey: "AIzaSyCGGU48J0HrQmye4ZXHKLnjsM1sp41Jk4M",
+      authDomain: "srishti-satva.firebaseapp.com",
+      projectId: "srishti-satva",
+      storageBucket: "srishti-satva.firebasestorage.app",
+      messagingSenderId: "279148829013",
+      appId: "1:279148829013:web:2343c31025de07a58377dc",
+      measurementId: "G-2TEXEGC33W"
+    };
+    if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+    const db = firebase.firestore();
+    const docRef = db.collection('srishti_satva_clinic').doc('shared_data');
+    const deviceId = 'dev_' + Math.random().toString(36).slice(2);
+    let isSyncing = false;
+    let syncTimer = null;
+
+    function pushToCloud() {
+      if (isSyncing) return;
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => {
+        const snapshot = {};
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          snapshot[k] = localStorage.getItem(k);
+        }
+        docRef.set({ data: JSON.stringify(snapshot), updatedBy: deviceId, updatedAt: Date.now() });
+      }, 500);
+    }
+
+    const origSet = localStorage.setItem.bind(localStorage);
+    const origRemove = localStorage.removeItem.bind(localStorage);
+    localStorage.setItem = function(k, v) { origSet(k, v); pushToCloud(); };
+    localStorage.removeItem = function(k) { origRemove(k); pushToCloud(); };
+
+    docRef.onSnapshot((doc) => {
+      if (!doc.exists) { pushToCloud(); return; }
+      const remote = doc.data();
+      if (!remote || !remote.data || remote.updatedBy === deviceId) return;
+      const remoteObj = JSON.parse(remote.data);
+      let changed = false;
+      isSyncing = true;
+      Object.keys(remoteObj).forEach((k) => {
+        if (localStorage.getItem(k) !== remoteObj[k]) {
+          origSet(k, remoteObj[k]);
+          changed = true;
+        }
+      });
+      isSyncing = false;
+      if (changed) location.reload();
+    });
+  })();
+</script>
+
 <script data-bard-client-injected="true">(function(firebaseConfig, initialAuthToken, appId) {
         window.__firebase_config = firebaseConfig;
         window.__initial_auth_token = initialAuthToken;
