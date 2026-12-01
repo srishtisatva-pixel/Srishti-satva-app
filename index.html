@@ -24,6 +24,7 @@
 
     const TS_KEY = 'srishti_satva_last_updated';
     const DEV_KEY = 'srishti_satva_device_id';
+    const TAB_KEY = 'srishti_satva_local_tab';
     let deviceId = '';
     try {
       deviceId = localStorage.getItem(DEV_KEY);
@@ -55,7 +56,7 @@
       try {
         for (let i = 0; i < localStorage.length; i++) {
           const k = localStorage.key(i);
-          if (k && k !== DEV_KEY && k !== TS_KEY) {
+          if (k && k !== DEV_KEY && k !== TS_KEY && k !== TAB_KEY) {
             snapshot[k] = localStorage.getItem(k);
           }
         }
@@ -107,7 +108,7 @@
         let changed = false;
         isApplyingRemote = true;
         Object.keys(remoteObj).forEach((k) => {
-          if (k !== DEV_KEY && k !== TS_KEY && localStorage.getItem(k) !== remoteObj[k]) {
+          if (k !== DEV_KEY && k !== TS_KEY && k !== TAB_KEY && localStorage.getItem(k) !== remoteObj[k]) {
             localStorage.setItem(k, remoteObj[k]);
             changed = true;
           }
@@ -743,6 +744,7 @@
           }
         });
         merged.nextInvoiceNo = seq;
+        merged.activeTab = safeGet('srishti_satva_local_tab') || 'dashboard';
         return merged;
       } catch (e) {
         return createDefaultState();
@@ -814,7 +816,9 @@
     }
 
     window.reloadClinicFromStorage = function() {
+      const currentTab = state.activeTab || safeGet('srishti_satva_local_tab') || 'dashboard';
       state = loadState();
+      state.activeTab = currentTab;
       renderApp();
       showToast('☁️ Data updated from cloud!');
     };
@@ -855,7 +859,7 @@
 
     function switchTab(tab) {
       state.activeTab = tab;
-      safeSet(STORAGE_KEY, JSON.stringify(state));
+      safeSet('srishti_satva_local_tab', tab);
       toggleSidebar(false);
       renderApp();
       window.scrollTo({ top: 0, behavior: 'smooth' });
