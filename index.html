@@ -338,6 +338,16 @@
     .toast.error { background: var(--red-600); }
     .toast.warn { background: var(--amber-700); }
 
+    
+    /* Report Table */
+    .table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .rep-table { width: 100%; border-collapse: collapse; font-size: 12px; min-width: 580px; }
+    .rep-table th, .rep-table td { padding: 9px 8px; border-bottom: 1px solid var(--ivory-200); text-align: left; }
+    .rep-table th { background: var(--ivory-50); color: var(--forest-900); font-weight: 800; font-size: 11px; text-transform: uppercase; }
+    .rep-table td.num, .rep-table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .rep-table tr:hover td { background: var(--ivory-50); }
+    .rep-table tfoot td { font-weight: 800; background: var(--forest-100); color: var(--forest-900); border-top: 2px solid var(--forest-700); }
+
     /* Print Area */
     #print-area { display: none; }
     @media print {
@@ -596,7 +606,8 @@
         bills: [
           { id: 'b1', invoiceNo: 'SS-INV-1001', patientId: 'p1', date: today, type: 'OPD', items: 'OPD Consultation', total: 300, paid: 300, mode: 'UPI' },
           { id: 'b2', invoiceNo: 'SS-INV-1002', patientId: 'p2', date: today, type: 'Panchakarma', items: 'Spine Care Program — Kati Basti (7 Sessions)', total: 4900, paid: 2500, mode: 'Cash' }
-        ]
+        ],
+        expenses: []
       };
     }
 
@@ -615,6 +626,7 @@
         if (!Array.isArray(merged.panchakarma)) merged.panchakarma = [];
         if (!Array.isArray(merged.medicines)) merged.medicines = def.medicines;
         if (!Array.isArray(merged.bills)) merged.bills = [];
+        if (!Array.isArray(merged.expenses)) merged.expenses = [];
         if (!merged.followUpMsgTemplate) merged.followUpMsgTemplate = DEFAULT_FU_TEMPLATE;
 
         let seq = Number(merged.nextInvoiceNo || 1001);
@@ -670,8 +682,22 @@
       return u === 'Qty' ? ('Qty: ' + val) : (val + ' ' + u);
     }
 
+    function isOnlineMode(mode) {
+      const m = String(mode || '').toLowerCase();
+      return m === 'upi' || m === 'card' || m === 'online';
+    }
+
+    function yesterdayISO() {
+      const d = new Date();
+      d.setDate(d.getDate() - 1);
+      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+
     let state = loadState();
     let searchPat = '';
+    let patViewMode = 'all'; // 'all' or 'opd_date'
+    let opdSelectedDate = todayISO();
+    let reportMonth = todayISO().slice(0, 7);
     let fuFilter = 'tomorrow';
     let pkFilter = 'all';
     let billFilter = 'all';
@@ -774,6 +800,7 @@
         { id: 'panchakarma', icon: '🌿', label: 'Panchakarma', badge: activePkCount },
         { id: 'pharmacy', icon: '💊', label: 'Medicine Stock', badge: lowStockCount > 0 ? lowStockCount : '' },
         { id: 'billing', icon: '🧾', label: 'Billing & Dues' },
+        { id: 'accounts', icon: '📈', label: 'Accounts & Reports' },
         { id: 'sync', icon: '🔄', label: 'Google Sheet Sync' },
         { id: 'settings', icon: '⚙️', label: 'Settings & Backup' }
       ];
@@ -806,8 +833,18 @@
     // =========================================================================
     function renderDashboard() {
       const today = todayISO();
+      const curMonth = today.slice(0, 7);
       const tmr = tomorrowISO();
-      const todayColl = state.bills.filter(b => b.date === today).reduce((s, b) => s + Number(b.paid || 0), 0);
+      const todayBills = state.bills.filter(b => b.date === today);
+      const todayColl = todayBills.reduce((s, b) => s + Number(b.paid || 0), 0);
+      const todayCash = todayBills.filter(b => !isOnlineMode(b.mode)).reduce((s, b) => s + Number(b.paid || 0), 0);
+      const todayOnline = todayBills.filter(b => isOnlineMode(b.mode)).reduce((s, b) => s + Number(b.paid || 0), 0);
+      const todayOpdCount = state.visits.filter(v => v.date === today).length;
+
+      const monthBills = state.bills.filter(b => String(b.date || '').startsWith(curMonth));
+      const monthColl = monthBills.reduce((s, b) => s + Number(b.paid || 0), 0);
+      const monthExp = (state.expenses || []).filter(e => String(e.date || '').startsWith(curMonth)).reduce((s, e) => s + Number(e.amount || 0), 0);
+
       const totalDues = state.bills.reduce((s, b) => s + Math.max(0, Number(b.total || 0) - Number(b.paid || 0)), 0);
       const fu24h = state.followUps.filter(f => f.status !== 'Done' && f.date === tmr);
       const fuDueToday = state.followUps.filter(f => f.status !== 'Done' && f.date <= today);
@@ -816,12 +853,12 @@
 
       return '' +
         '<div class="kpi-grid">' +
-          '<div class="kpi-card" onclick="switchTab(\'billing\')"><div class="kpi-label">Today\'s Collection</div><div class="kpi-val green">' + fmtRs(todayColl) + '</div><div class="kpi-foot">Date: ' + esc(today) + '</div></div>' +
-          '<div class="kpi-card" onclick="switchTab(\'patients\')"><div class="kpi-label">Total Patients</div><div class="kpi-val">' + state.patients.length + '</div><div class="kpi-foot">' + state.visits.length + ' OPD Visits</div></div>' +
+          '<div class="kpi-card" onclick="switchTab(\'accounts\')"><div class="kpi-label">Today\'s Collection</div><div class="kpi-val green">' + fmtRs(todayColl) + '</div><div class="kpi-foot">Cash: ' + fmtRs(todayCash) + ' • Online: ' + fmtRs(todayOnline) + '</div></div>' +
+          '<div class="kpi-card" onclick="reportMonth=\'' + curMonth + '\';switchTab(\'accounts\')"><div class="kpi-label">Monthly Collection</div><div class="kpi-val green">' + fmtRs(monthColl) + '</div><div class="kpi-foot">Exp: ' + fmtRs(monthExp) + ' • Net: ' + fmtRs(monthColl - monthExp) + '</div></div>' +
+          '<div class="kpi-card" onclick="patViewMode=\'opd_date\';opdSelectedDate=\'' + today + '\';switchTab(\'patients\')"><div class="kpi-label">Today\'s OPD</div><div class="kpi-val">' + todayOpdCount + '</div><div class="kpi-foot">Total Patients: ' + state.patients.length + '</div></div>' +
           '<div class="kpi-card" onclick="fuFilter=\'tomorrow\';switchTab(\'followups\')"><div class="kpi-label">24h Follow-up Alert</div><div class="kpi-val amber">' + fu24h.length + '</div><div class="kpi-foot">Today/Overdue: ' + fuDueToday.length + '</div></div>' +
           '<div class="kpi-card" onclick="switchTab(\'panchakarma\')"><div class="kpi-label">Active Panchakarma</div><div class="kpi-val">' + activePk.length + '</div><div class="kpi-foot">' + state.programs.length + ' Programs</div></div>' +
-          '<div class="kpi-card" onclick="billFilter=\'pending\';switchTab(\'billing\')"><div class="kpi-label">Pending Dues</div><div class="kpi-val ' + (totalDues > 0 ? 'red' : 'green') + '">' + fmtRs(totalDues) + '</div><div class="kpi-foot">Tap to collect</div></div>' +
-          '<div class="kpi-card" onclick="switchTab(\'pharmacy\')"><div class="kpi-label">Low Stock Alerts</div><div class="kpi-val ' + (lowMeds.length > 0 ? 'red' : 'green') + '">' + lowMeds.length + '</div><div class="kpi-foot">' + state.medicines.length + ' Medicines</div></div>' +
+          '<div class="kpi-card" onclick="billFilter=\'pending\';switchTab(\'billing\')"><div class="kpi-label">Pending Dues</div><div class="kpi-val ' + (totalDues > 0 ? 'red' : 'green') + '">' + fmtRs(totalDues) + '</div><div class="kpi-foot">Low Stock: ' + lowMeds.length + '</div></div>' +
         '</div>' +
 
         '<div class="grid-2">' +
@@ -909,22 +946,63 @@
       if (container) container.innerHTML = renderPatientsListHtml();
     }
 
+    function renderOpdByDateHtml() {
+      const selDate = opdSelectedDate || '';
+      const visits = state.visits.filter(v => !selDate || v.date === selDate);
+      const totalOpdFee = visits.reduce((s, v) => s + Number(v.fee || 0), 0);
+
+      return '' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;background:var(--ivory-50);padding:10px;border-radius:10px;border:1px solid var(--ivory-200)">' +
+          '<input type="date" class="input" style="max-width:175px" value="' + esc(selDate) + '" onchange="opdSelectedDate=this.value;renderApp()" />' +
+          '<button type="button" class="btn btn-sm ' + (selDate === todayISO() ? 'btn-primary' : 'btn-outline') + '" onclick="opdSelectedDate=todayISO();renderApp()">Today</button>' +
+          '<button type="button" class="btn btn-sm ' + (selDate === yesterdayISO() ? 'btn-primary' : 'btn-outline') + '" onclick="opdSelectedDate=yesterdayISO();renderApp()">Yesterday</button>' +
+          '<button type="button" class="btn btn-sm ' + (!selDate ? 'btn-primary' : 'btn-outline') + '" onclick="opdSelectedDate=\'\';renderApp()">All Dates</button>' +
+          '<span class="badge badge-green" style="margin-left:auto">' + visits.length + ' OPD • ' + fmtRs(totalOpdFee) + '</span>' +
+        '</div>' +
+        '<div class="item-list">' +
+          (visits.map((v, idx) => {
+            const p = getPatient(v.patientId);
+            return '<div class="item-row">' +
+              '<div class="item-main">' +
+                '<div class="item-title">' + (idx + 1) + '. ' + esc(p.name) + ' <span class="badge badge-amber">' + esc(v.date) + '</span> <span class="badge badge-green">' + fmtRs(v.fee || 0) + '</span></div>' +
+                '<div class="item-meta">📞 ' + esc(p.phone || '-') + ' • 👨‍⚕️ ' + esc(v.doctor || DOCTORS[0]) + '</div>' +
+                '<div class="item-meta"><strong>Complaints:</strong> ' + esc(v.complaints || '-') + ' • <strong>Diagnosis:</strong> ' + esc(v.diagnosis || '-') + '</div>' +
+              '</div>' +
+              '<div class="item-actions">' +
+                '<button type="button" class="btn btn-amber btn-sm" onclick="openDispenseModal(\'' + esc(p.id) + '\')">Dispense</button>' +
+                '<button type="button" class="btn btn-soft btn-sm" onclick="openPatientProfile(\'' + esc(p.id) + '\')">History</button>' +
+              '</div>' +
+            '</div>';
+          }).join('') || '<p class="section-sub">Is date par koi OPD visit nahi hai.</p>') +
+        '</div>';
+    }
+
     function renderPatientsTab() {
+      const todayOpdCount = state.visits.filter(v => v.date === todayISO()).length;
       return '' +
         '<div class="card">' +
           '<div class="section-head">' +
-            '<div><div class="section-title">👥 Patients &amp; OPD Registry (' + state.patients.length + ')</div><div class="section-sub">Search patient (A–Z sorted), create OPD visit &amp; follow-up</div></div>' +
+            '<div><div class="section-title">👥 Patients &amp; OPD Registry (' + state.patients.length + ')</div><div class="section-sub">A–Z Patient List &amp; Date-wise Daily OPD Register</div></div>' +
             '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
               '<button type="button" class="btn btn-outline" onclick="openPatientModal()">+ Add Patient Only</button>' +
               '<button type="button" class="btn btn-primary" onclick="openOpdModal()">+ New OPD Visit</button>' +
             '</div>' +
           '</div>' +
-          '<div style="margin-bottom:14px">' +
-            '<input id="patient-search-input" class="input" type="search" placeholder="Search by name, mobile number, or patient ID..." value="' + esc(searchPat) + '" oninput="searchPat=this.value;updatePatientsList()" />' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">' +
+            '<button type="button" class="btn btn-sm ' + (patViewMode === 'all' ? 'btn-primary' : 'btn-outline') + '" onclick="patViewMode=\'all\';renderApp()">👥 All Patients A–Z (' + state.patients.length + ')</button>' +
+            '<button type="button" class="btn btn-sm ' + (patViewMode === 'opd_date' ? 'btn-amber' : 'btn-outline') + '" onclick="patViewMode=\'opd_date\';renderApp()">📅 Date-wise OPD (Today: ' + todayOpdCount + ')</button>' +
           '</div>' +
-          '<div id="patients-list-container" class="item-list">' +
-            renderPatientsListHtml() +
-          '</div>' +
+          (patViewMode === 'opd_date'
+            ? renderOpdByDateHtml()
+            : (
+              '<div style="margin-bottom:14px">' +
+                '<input id="patient-search-input" class="input" type="search" placeholder="Search by name, mobile number, or patient ID..." value="' + esc(searchPat) + '" oninput="searchPat=this.value;updatePatientsList()" />' +
+              '</div>' +
+              '<div id="patients-list-container" class="item-list">' +
+                renderPatientsListHtml() +
+              '</div>'
+            )
+          ) +
         '</div>';
     }
 
@@ -2098,6 +2176,227 @@
     }
 
     // =========================================================================
+    // 9B. MONTHLY ACCOUNTS, CASH/ONLINE SPLIT, EXPENSES & EXCEL EXPORT
+    // =========================================================================
+    function getMonthlyReportData(ym) {
+      const mBills = state.bills.filter(b => String(b.date || '').startsWith(ym));
+      const mExps = (state.expenses || []).filter(e => String(e.date || '').startsWith(ym));
+      const mVisits = state.visits.filter(v => String(v.date || '').startsWith(ym));
+
+      let cashIn = 0, onlineIn = 0, cashExp = 0, onlineExp = 0;
+      const dayMap = {};
+
+      function ensureDay(d) {
+        if (!dayMap[d]) dayMap[d] = { date: d, opd: 0, cashIn: 0, onlineIn: 0, cashExp: 0, onlineExp: 0 };
+        return dayMap[d];
+      }
+
+      mVisits.forEach(v => {
+        if (v.date) ensureDay(v.date).opd += 1;
+      });
+
+      mBills.forEach(b => {
+        const amt = Number(b.paid || 0);
+        if (amt <= 0) return;
+        const dObj = ensureDay(b.date || todayISO());
+        if (isOnlineMode(b.mode)) { onlineIn += amt; dObj.onlineIn += amt; }
+        else { cashIn += amt; dObj.cashIn += amt; }
+      });
+
+      mExps.forEach(e => {
+        const amt = Number(e.amount || 0);
+        if (amt <= 0) return;
+        const dObj = ensureDay(e.date || todayISO());
+        if (isOnlineMode(e.mode)) { onlineExp += amt; dObj.onlineExp += amt; }
+        else { cashExp += amt; dObj.cashExp += amt; }
+      });
+
+      const days = Object.values(dayMap).sort((a, b) => a.date.localeCompare(b.date));
+      return {
+        ym: ym,
+        opdCount: mVisits.length,
+        cashIn: cashIn,
+        onlineIn: onlineIn,
+        totalIn: cashIn + onlineIn,
+        cashExp: cashExp,
+        onlineExp: onlineExp,
+        totalExp: cashExp + onlineExp,
+        netCash: cashIn - cashExp,
+        netOnline: onlineIn - onlineExp,
+        netTotal: (cashIn + onlineIn) - (cashExp + onlineExp),
+        days: days,
+        expenses: mExps.slice().sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))
+      };
+    }
+
+    function renderAccountsTab() {
+      const ym = reportMonth || todayISO().slice(0, 7);
+      const rep = getMonthlyReportData(ym);
+
+      return '' +
+        '<div class="card">' +
+          '<div class="section-head" style="margin-bottom:0">' +
+            '<div><div class="section-title">📈 Monthly Accounts, Cash/Online &amp; Expenses</div><div class="section-sub">1st se 30/31 tarikh tak ka per-day collection, expense aur Excel report</div></div>' +
+            '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">' +
+              '<input type="month" class="input" style="max-width:165px" value="' + esc(ym) + '" onchange="reportMonth=this.value;renderApp()" />' +
+              '<button type="button" class="btn btn-amber" onclick="openExpenseModal()">+ Add Expense</button>' +
+              '<button type="button" class="btn btn-primary" onclick="exportMonthlyExcel()">⬇️ Export Excel (.csv)</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="kpi-grid" style="margin-top:14px">' +
+          '<div class="kpi-card"><div class="kpi-label">Monthly Collection</div><div class="kpi-val green">' + fmtRs(rep.totalIn) + '</div><div class="kpi-foot">💵 Cash: ' + fmtRs(rep.cashIn) + ' • 📱 Online: ' + fmtRs(rep.onlineIn) + '</div></div>' +
+          '<div class="kpi-card"><div class="kpi-label">Monthly Expenses</div><div class="kpi-val red">' + fmtRs(rep.totalExp) + '</div><div class="kpi-foot">💵 Cash: ' + fmtRs(rep.cashExp) + ' • 📱 Online: ' + fmtRs(rep.onlineExp) + '</div></div>' +
+          '<div class="kpi-card"><div class="kpi-label">Net Profit / Balance</div><div class="kpi-val ' + (rep.netTotal >= 0 ? 'green' : 'red') + '">' + fmtRs(rep.netTotal) + '</div><div class="kpi-foot">Cash Net: ' + fmtRs(rep.netCash) + ' • Online Net: ' + fmtRs(rep.netOnline) + '</div></div>' +
+          '<div class="kpi-card"><div class="kpi-label">Monthly OPD Visits</div><div class="kpi-val">' + rep.opdCount + '</div><div class="kpi-foot">Month: ' + esc(ym) + '</div></div>' +
+        '</div>' +
+
+        '<div class="card">' +
+          '<div class="section-head">' +
+            '<div><div class="section-title">📅 Day-wise Collection &amp; Expense (' + esc(ym) + ')</div><div class="section-sub">Har din ka OPD count, Cash, Online aur Expense hisab</div></div>' +
+          '</div>' +
+          '<div class="table-wrap">' +
+            '<table class="rep-table">' +
+              '<thead><tr>' +
+                '<th>Date</th><th class="num">OPD</th><th class="num">Cash In</th><th class="num">Online In</th><th class="num">Total In</th><th class="num">Cash Exp</th><th class="num">Online Exp</th><th class="num">Net</th>' +
+              '</tr></thead>' +
+              '<tbody>' +
+                (rep.days.map(d => {
+                  const totIn = d.cashIn + d.onlineIn;
+                  const totExp = d.cashExp + d.onlineExp;
+                  const net = totIn - totExp;
+                  return '<tr>' +
+                    '<td><strong>' + esc(d.date) + '</strong></td>' +
+                    '<td class="num">' + d.opd + '</td>' +
+                    '<td class="num">' + fmtRs(d.cashIn) + '</td>' +
+                    '<td class="num">' + fmtRs(d.onlineIn) + '</td>' +
+                    '<td class="num" style="color:var(--forest-700);font-weight:700">' + fmtRs(totIn) + '</td>' +
+                    '<td class="num">' + fmtRs(d.cashExp) + '</td>' +
+                    '<td class="num">' + fmtRs(d.onlineExp) + '</td>' +
+                    '<td class="num" style="font-weight:700;color:' + (net >= 0 ? 'var(--forest-700)' : 'var(--red-600)') + '">' + fmtRs(net) + '</td>' +
+                  '</tr>';
+                }).join('') || '<tr><td colspan="8" style="text-align:center;color:var(--text-muted)">Is mahine mein abhi koi entry nahi hai.</td></tr>') +
+              '</tbody>' +
+              '<tfoot><tr>' +
+                '<td>TOTAL</td>' +
+                '<td class="num">' + rep.opdCount + '</td>' +
+                '<td class="num">' + fmtRs(rep.cashIn) + '</td>' +
+                '<td class="num">' + fmtRs(rep.onlineIn) + '</td>' +
+                '<td class="num">' + fmtRs(rep.totalIn) + '</td>' +
+                '<td class="num">' + fmtRs(rep.cashExp) + '</td>' +
+                '<td class="num">' + fmtRs(rep.onlineExp) + '</td>' +
+                '<td class="num">' + fmtRs(rep.netTotal) + '</td>' +
+              '</tr></tfoot>' +
+            '</table>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="card">' +
+          '<div class="section-head">' +
+            '<div><div class="section-title">💸 Monthly Expenses (' + rep.expenses.length + ')</div><div class="section-sub">Clinic ke kharche (Cash / Online)</div></div>' +
+            '<button type="button" class="btn btn-amber btn-sm" onclick="openExpenseModal()">+ Add Expense</button>' +
+          '</div>' +
+          '<div class="item-list">' +
+            (rep.expenses.map(ex =>
+              '<div class="item-row">' +
+                '<div class="item-main">' +
+                  '<div class="item-title">' + esc(ex.category || 'Expense') + ' <span class="badge badge-red">' + fmtRs(ex.amount) + '</span> <span class="badge ' + (isOnlineMode(ex.mode) ? 'badge-amber' : 'badge-green') + '">' + esc(ex.mode || 'Cash') + '</span></div>' +
+                  '<div class="item-meta">📅 ' + esc(ex.date) + (ex.description ? (' • ' + esc(ex.description)) : '') + '</div>' +
+                '</div>' +
+                '<div class="item-actions"><button type="button" class="btn btn-danger btn-sm" onclick="deleteExpense(\'' + esc(ex.id) + '\')">✕</button></div>' +
+              '</div>'
+            ).join('') || '<p class="section-sub">Is mahine mein koi expense add nahi kiya gaya hai.</p>') +
+          '</div>' +
+        '</div>';
+    }
+
+    function openExpenseModal() {
+      openModal('Add Clinic Expense', '' +
+        '<form onsubmit="saveExpense(event)" class="form-grid">' +
+          '<div class="field"><label>Date *</label><input id="exp-date" class="input" type="date" required value="' + esc(todayISO()) + '" /></div>' +
+          '<div class="field"><label>Category *</label><select id="exp-cat" class="select">' +
+            ['Medicine Purchase', 'Clinic Rent', 'Staff Salary', 'Electricity / Bill', 'Panchakarma Oil / Supplies', 'Maintenance / Cleaning', 'Marketing / Ads', 'Other'].map(c => '<option>' + c + '</option>').join('') +
+          '</select></div>' +
+          '<div class="field"><label>Amount (₹) *</label><input id="exp-amt" class="input" type="number" min="1" required placeholder="e.g. 500" /></div>' +
+          '<div class="field"><label>Payment Mode *</label><select id="exp-mode" class="select"><option value="Cash">Cash</option><option value="Online">Online (UPI / Bank)</option></select></div>' +
+          '<div class="field col-span-2"><label>Description / Note</label><input id="exp-desc" class="input" placeholder="e.g. Raw herbs, electricity bill, tea/snacks..." /></div>' +
+          '<div class="col-span-2" style="display:flex;justify-content:flex-end;gap:8px">' +
+            '<button type="button" class="btn btn-outline" onclick="closeModal()">Cancel</button>' +
+            '<button type="submit" class="btn btn-amber">Save Expense</button>' +
+          '</div>' +
+        '</form>'
+      );
+    }
+
+    function saveExpense(e) {
+      e.preventDefault();
+      const amt = Number(document.getElementById('exp-amt').value || 0);
+      if (amt <= 0) return showToast('Enter valid amount', 'error');
+      if (!Array.isArray(state.expenses)) state.expenses = [];
+      state.expenses.unshift({
+        id: uid('exp'),
+        date: document.getElementById('exp-date').value || todayISO(),
+        category: document.getElementById('exp-cat').value || 'Other',
+        amount: amt,
+        mode: document.getElementById('exp-mode').value || 'Cash',
+        description: document.getElementById('exp-desc').value.trim()
+      });
+      saveState(); closeModal(); renderApp();
+      showToast('Expense saved!');
+    }
+
+    function deleteExpense(id) {
+      openConfirm('Delete Expense', 'Remove this expense entry?', function() {
+        state.expenses = (state.expenses || []).filter(x => x.id !== id);
+        saveState(); renderApp(); showToast('Expense deleted.');
+      });
+    }
+
+    function exportMonthlyExcel() {
+      try {
+        const ym = reportMonth || todayISO().slice(0, 7);
+        const rep = getMonthlyReportData(ym);
+        const csvEsc = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+        const rows = [];
+        rows.push(['Srishti Satva Clinic — Monthly Accounts Report (' + ym + ')']);
+        rows.push([]);
+        rows.push(['SUMMARY', 'Cash (Rs)', 'Online (Rs)', 'Total (Rs)']);
+        rows.push(['Total Collection', rep.cashIn, rep.onlineIn, rep.totalIn]);
+        rows.push(['Total Expenses', rep.cashExp, rep.onlineExp, rep.totalExp]);
+        rows.push(['Net Balance (Profit)', rep.netCash, rep.netOnline, rep.netTotal]);
+        rows.push(['Total OPD Visits', '', '', rep.opdCount]);
+        rows.push([]);
+        rows.push(['DAY-WISE BREAKDOWN']);
+        rows.push(['Date', 'OPD Count', 'Cash Collection', 'Online Collection', 'Total Collection', 'Cash Expense', 'Online Expense', 'Total Expense', 'Net Day Balance']);
+        rep.days.forEach(d => {
+          const tIn = d.cashIn + d.onlineIn;
+          const tExp = d.cashExp + d.onlineExp;
+          rows.push([d.date, d.opd, d.cashIn, d.onlineIn, tIn, d.cashExp, d.onlineExp, tExp, tIn - tExp]);
+        });
+        rows.push(['TOTAL', rep.opdCount, rep.cashIn, rep.onlineIn, rep.totalIn, rep.cashExp, rep.onlineExp, rep.totalExp, rep.netTotal]);
+        rows.push([]);
+        rows.push(['EXPENSE DETAILS']);
+        rows.push(['Date', 'Category', 'Description', 'Mode', 'Amount']);
+        rep.expenses.forEach(ex => {
+          rows.push([ex.date, ex.category, ex.description || '', ex.mode, ex.amount]);
+        });
+
+        const csvContent = '\uFEFF' + rows.map(r => r.map(csvEsc).join(',')).join('\r\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = 'Srishti-Satva-Accounts-' + ym + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        showToast('Excel report (.csv) downloaded!');
+      } catch (err) {
+        showToast('Export failed.', 'error');
+      }
+    }
+
+    // =========================================================================
     // 10. GOOGLE SHEET & CSV SYNC
     // =========================================================================
     function renderSyncTab() {
@@ -2309,6 +2608,7 @@
         else if (tab === 'panchakarma') main.innerHTML = renderPanchakarmaTab();
         else if (tab === 'pharmacy') main.innerHTML = renderPharmacyTab();
         else if (tab === 'billing') main.innerHTML = renderBillingTab();
+        else if (tab === 'accounts') main.innerHTML = renderAccountsTab();
         else if (tab === 'sync') main.innerHTML = renderSyncTab();
         else if (tab === 'settings') main.innerHTML = renderSettingsTab();
         else main.innerHTML = renderDashboard();
