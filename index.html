@@ -21,43 +21,120 @@
     if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
     const db = firebase.firestore();
     const docRef = db.collection('srishti_satva_clinic').doc('shared_data');
-    const deviceId = 'dev_' + Math.random().toString(36).slice(2);
-    let isSyncing = false;
-    let syncTimer = null;
 
-    function pushToCloud() {
-      if (isSyncing) return;
-      clearTimeout(syncTimer);
-      syncTimer = setTimeout(() => {
-        const snapshot = {};
-        for (let i = 0; i < localStorage.length; i++) {
-          const k = localStorage.key(i);
-          snapshot[k] = localStorage.getItem(k);
-        }
-        docRef.set({ data: JSON.stringify(snapshot), updatedBy: deviceId, updatedAt: Date.now() });
-      }, 500);
+    const TS_KEY = 'srishti_satva_last_updated';
+    const DEV_KEY = 'srishti_satva_device_id';
+    let deviceId = '';
+    try {
+      deviceId = localStorage.getItem(DEV_KEY);
+      if (!deviceId) {
+        deviceId = 'dev_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
+        localStorage.setItem(DEV_KEY, deviceId);
+      }
+    } catch (e) {
+      deviceId = 'dev_' + Math.random().toString(36).slice(2);
     }
 
-    const origSet = localStorage.setItem.bind(localStorage);
-    const origRemove = localStorage.removeItem.bind(localStorage);
-    localStorage.setItem = function(k, v) { origSet(k, v); pushToCloud(); };
-    localStorage.removeItem = function(k) { origRemove(k); pushToCloud(); };
+    let isApplyingRemote = false;
+
+    function setSyncStatus(text, bg, color) {
+      const el = document.getElementById('cloud-sync-badge');
+      if (!el) return;
+      el.textContent = text;
+      el.style.background = bg || '#e6f4ec';
+      el.style.color = color || '#12462f';
+    }
+
+    window.pushClinicToCloud = function(tsOverride) {
+      if (isApplyingRemote) return;
+      const now = tsOverride || Date.now();
+      try { localStorage.setItem(TS_KEY, String(now)); } catch (e) {}
+      setSyncStatus('🔄 Saving...', '#fef3c7', '#b45309');
+
+      const snapshot = {};
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k !== DEV_KEY && k !== TS_KEY) {
+            snapshot[k] = localStorage.getItem(k);
+          }
+        }
+      } catch (e) {}
+
+      docRef.set({
+        data: JSON.stringify(snapshot),
+        updatedBy: deviceId,
+        updatedAt: now
+      }).then(() => {
+        setSyncStatus('☁️ Saved', '#e6f4ec', '#12462f');
+      }).catch((err) => {
+        console.error('Firebase sync error:', err);
+        setSyncStatus('⚠️ Offline', '#fee2e2', '#dc2626');
+      });
+    };
 
     docRef.onSnapshot((doc) => {
-      if (!doc.exists) { pushToCloud(); return; }
-      const remote = doc.data();
-      if (!remote || !remote.data || remote.updatedBy === deviceId) return;
-      const remoteObj = JSON.parse(remote.data);
-      let changed = false;
-      isSyncing = true;
-      Object.keys(remoteObj).forEach((k) => {
-        if (localStorage.getItem(k) !== remoteObj[k]) {
-          origSet(k, remoteObj[k]);
-          changed = true;
+      const localTs = Number(localStorage.getItem(TS_KEY) || 0);
+      if (!doc.exists) {
+        if (localTs > 0 || localStorage.getItem('srishti_satva_clinic_v4')) {
+          window.pushClinicToCloud(localTs || Date.now());
+        } else {
+          setSyncStatus('☁️ Ready', '#e6f4ec', '#12462f');
         }
-      });
-      isSyncing = false;
-      if (changed) location.reload();
+        return;
+      }
+
+      const remote = doc.data();
+      if (!remote || !remote.data) return;
+      const remoteTs = Number(remote.updatedAt || 0);
+
+      // If local data is newer than cloud (e.g., edited while offline), push local up instead of overwriting!
+      if (localTs > remoteTs) {
+        window.pushClinicToCloud(localTs);
+        return;
+      }
+
+      // If this device just pushed it or timestamps match, mark saved
+      if (remote.updatedBy === deviceId || remoteTs === localTs) {
+        setSyncStatus('☁️ Saved', '#e6f4ec', '#12462f');
+        return;
+      }
+
+      // Cloud is strictly newer -> apply safely without wiping newer local work
+      try {
+        const remoteObj = JSON.parse(remote.data);
+        let changed = false;
+        isApplyingRemote = true;
+        Object.keys(remoteObj).forEach((k) => {
+          if (k !== DEV_KEY && k !== TS_KEY && localStorage.getItem(k) !== remoteObj[k]) {
+            localStorage.setItem(k, remoteObj[k]);
+            changed = true;
+          }
+        });
+        localStorage.setItem(TS_KEY, String(remoteTs));
+        isApplyingRemote = false;
+        setSyncStatus('☁️ Synced', '#e6f4ec', '#12462f');
+
+        if (changed) {
+          if (typeof window.reloadClinicFromStorage === 'function') {
+            window.reloadClinicFromStorage();
+          } else {
+            location.reload();
+          }
+        }
+      } catch (err) {
+        isApplyingRemote = false;
+        console.error('Remote parse error:', err);
+      }
+    }, (err) => {
+      console.error('Snapshot listener error:', err);
+      setSyncStatus('⚠️ Offline', '#fee2e2', '#dc2626');
+    });
+
+    // When internet comes back online, auto-push any unsynced local changes
+    window.addEventListener('online', () => {
+      const localTs = Number(localStorage.getItem(TS_KEY) || 0);
+      if (localTs > 0) window.pushClinicToCloud(localTs);
     });
   })();
 </script>
@@ -387,7 +464,7 @@
       <div class="topbar-left">
         <button type="button" class="menu-btn" aria-label="Menu" onclick="toggleSidebar()">☰</button>
         <div>
-          <div class="clinic-h1">Srishti Satva Clinic</div>
+          <div class="clinic-h1" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">Srishti Satva Clinic <span id="cloud-sync-badge" class="badge badge-green" style="font-size:10px;padding:2px 8px">☁️ Ready</span></div>
           <div class="clinic-sub">R-710 Mahalakshmi Nagar, Indore • 8109673356</div>
         </div>
       </div>
@@ -552,6 +629,26 @@
       return '₹' + Number(n || 0).toLocaleString('en-IN');
     }
 
+    const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+    function fmtDate(iso) {
+      if (!iso) return '-';
+      const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+      if (!m) return String(iso);
+      const y = m[1], mo = parseInt(m[2], 10) - 1, d = parseInt(m[3], 10);
+      if (mo < 0 || mo > 11 || isNaN(d)) return String(iso);
+      return d + ' ' + MONTH_NAMES[mo] + ' ' + y;
+    }
+
+    function fmtMonth(ym) {
+      if (!ym) return '-';
+      const m = String(ym).match(/^(\d{4})-(\d{2})/);
+      if (!m) return String(ym);
+      const y = m[1], mo = parseInt(m[2], 10) - 1;
+      if (mo < 0 || mo > 11) return String(ym);
+      return MONTH_NAMES[mo] + ' ' + y;
+    }
+
     function copyTextSafe(text, okMsg) {
       try {
         const ta = document.createElement('textarea');
@@ -707,8 +804,19 @@
     let toastTimer = null;
 
     function saveState() {
+      const now = Date.now();
       safeSet(STORAGE_KEY, JSON.stringify(state));
+      safeSet('srishti_satva_last_updated', String(now));
+      if (typeof window.pushClinicToCloud === 'function') {
+        window.pushClinicToCloud(now);
+      }
     }
+
+    window.reloadClinicFromStorage = function() {
+      state = loadState();
+      renderApp();
+      showToast('☁️ Data updated from cloud!');
+    };
 
     function getPatient(id) {
       return state.patients.find(p => p.id === id) || { id: '', name: 'Unknown Patient', phone: '', age: '', gender: '', address: '' };
@@ -864,7 +972,7 @@
         '<div class="grid-2">' +
           '<div class="card">' +
             '<div class="section-head">' +
-              '<div><div class="section-title">🔔 24-Hour Advance Follow-ups</div><div class="section-sub">Kal (' + esc(tmr) + ') ke scheduled visits</div></div>' +
+              '<div><div class="section-title">🔔 24-Hour Advance Follow-ups</div><div class="section-sub">Kal (' + esc(fmtDate(tmr)) + ') ke scheduled visits</div></div>' +
               '<button type="button" class="btn btn-soft btn-sm" onclick="fuFilter=\'tomorrow\';switchTab(\'followups\')">Open All</button>' +
             '</div>' +
             '<div class="item-list">' +
@@ -928,7 +1036,7 @@
           '<div class="item-main">' +
             '<div class="item-title">' + esc(p.name) + ' <span class="badge badge-green">' + esc(p.code || 'SS') + '</span></div>' +
             '<div class="item-meta">📞 ' + esc(p.phone || '-') + ' • ' + esc(p.age ? (p.age + ' yrs') : '-') + ' / ' + esc(p.gender || '-') + (p.address ? (' • 📍 ' + esc(p.address)) : '') + '</div>' +
-            (lastV ? '<div class="item-meta">Last OPD: ' + esc(lastV.date) + ' (' + esc(lastV.doctor) + ') — ' + esc(lastV.diagnosis || lastV.complaints || '') + '</div>' : '') +
+            (lastV ? '<div class="item-meta">Last OPD: ' + esc(fmtDate(lastV.date)) + ' (' + esc(lastV.doctor) + ') — ' + esc(lastV.diagnosis || lastV.complaints || '') + '</div>' : '') +
           '</div>' +
           '<div class="item-actions">' +
             '<button type="button" class="btn btn-primary btn-sm" onclick="openOpdModal(\'' + esc(p.id) + '\')">+ OPD</button>' +
@@ -964,7 +1072,7 @@
             const p = getPatient(v.patientId);
             return '<div class="item-row">' +
               '<div class="item-main">' +
-                '<div class="item-title">' + (idx + 1) + '. ' + esc(p.name) + ' <span class="badge badge-amber">' + esc(v.date) + '</span> <span class="badge badge-green">' + fmtRs(v.fee || 0) + '</span></div>' +
+                '<div class="item-title">' + (idx + 1) + '. ' + esc(p.name) + ' <span class="badge badge-amber">' + esc(fmtDate(v.date)) + '</span> <span class="badge badge-green">' + fmtRs(v.fee || 0) + '</span></div>' +
                 '<div class="item-meta">📞 ' + esc(p.phone || '-') + ' • 👨‍⚕️ ' + esc(v.doctor || DOCTORS[0]) + '</div>' +
                 '<div class="item-meta"><strong>Complaints:</strong> ' + esc(v.complaints || '-') + ' • <strong>Diagnosis:</strong> ' + esc(v.diagnosis || '-') + '</div>' +
               '</div>' +
@@ -1176,7 +1284,7 @@
           (visits.map(v =>
             '<div class="item-row">' +
               '<div class="item-main">' +
-                '<div class="item-title">' + esc(v.date) + ' — ' + esc(v.doctor) + '</div>' +
+                '<div class="item-title">' + esc(fmtDate(v.date)) + ' — ' + esc(v.doctor) + '</div>' +
                 '<div class="item-meta"><strong>Complaints:</strong> ' + esc(v.complaints || '-') + ' | <strong>Diagnosis:</strong> ' + esc(v.diagnosis || '-') + '</div>' +
               '</div>' +
             '</div>'
@@ -1188,7 +1296,7 @@
             '<div class="item-row">' +
               '<div class="item-main">' +
                 '<div class="item-title">' + esc(pk.program || pk.therapy) + ' (' + Number(pk.completedDays || 0) + '/' + Number(pk.totalDays || 1) + ' Days)</div>' +
-                '<div class="item-meta">Start: ' + esc(pk.startDate) + ' • ' + esc(pk.therapy) + '</div>' +
+                '<div class="item-meta">Start: ' + esc(fmtDate(pk.startDate)) + ' • ' + esc(pk.therapy) + '</div>' +
               '</div>' +
             '</div>'
           ).join('') || '<p class="section-sub">No Panchakarma sessions.</p>') +
@@ -1203,7 +1311,7 @@
       const tpl = state.followUpMsgTemplate || DEFAULT_FU_TEMPLATE;
       return tpl
         .replace(/\{name\}/g, p.name || 'Patient')
-        .replace(/\{date\}/g, fu.date || tomorrowISO())
+        .replace(/\{date\}/g, fmtDate(fu.date || tomorrowISO()))
         .replace(/\{doctor\}/g, fu.doctor || DOCTORS[0])
         .replace(/\{notes\}/g, fu.notes || 'Regular Follow-up');
     }
@@ -1249,8 +1357,8 @@
 
       return '' +
         '<div class="kpi-grid">' +
-          '<div class="kpi-card" onclick="fuFilter=\'tomorrow\';renderApp()"><div class="kpi-label">🔔 24h Alert (Tomorrow)</div><div class="kpi-val amber">' + tmrList.length + '</div><div class="kpi-foot">' + esc(tmr) + '</div></div>' +
-          '<div class="kpi-card" onclick="fuFilter=\'today\';renderApp()"><div class="kpi-label">Today\'s Visits</div><div class="kpi-val green">' + todayList.length + '</div><div class="kpi-foot">' + esc(today) + '</div></div>' +
+          '<div class="kpi-card" onclick="fuFilter=\'tomorrow\';renderApp()"><div class="kpi-label">🔔 24h Alert (Tomorrow)</div><div class="kpi-val amber">' + tmrList.length + '</div><div class="kpi-foot">' + esc(fmtDate(tmr)) + '</div></div>' +
+          '<div class="kpi-card" onclick="fuFilter=\'today\';renderApp()"><div class="kpi-label">Today\'s Visits</div><div class="kpi-val green">' + todayList.length + '</div><div class="kpi-foot">' + esc(fmtDate(today)) + '</div></div>' +
           '<div class="kpi-card" onclick="fuFilter=\'overdue\';renderApp()"><div class="kpi-label">Overdue</div><div class="kpi-val ' + (overList.length ? 'red' : 'green') + '">' + overList.length + '</div><div class="kpi-foot">Missed dates</div></div>' +
         '</div>' +
 
@@ -1284,7 +1392,7 @@
                     (f.reminded ? '<span class="badge badge-green">✓ Msg Sent</span> ' : '') +
                     (f.status === 'Done' ? '<span class="badge badge-green">Completed</span>' : '') +
                   '</div>' +
-                  '<div class="item-meta">📅 ' + esc(f.date) + ' • 📞 ' + esc(p.phone || '-') + ' • 👨‍⚕️ ' + esc(f.doctor || DOCTORS[0]) + '</div>' +
+                  '<div class="item-meta">📅 ' + esc(fmtDate(f.date)) + ' • 📞 ' + esc(p.phone || '-') + ' • 👨‍⚕️ ' + esc(f.doctor || DOCTORS[0]) + '</div>' +
                   (f.notes ? '<div class="item-meta">Note: ' + esc(f.notes) + '</div>' : '') +
                 '</div>' +
                 '<div class="item-actions">' +
@@ -1434,7 +1542,7 @@
                 '<div class="item-main">' +
                   '<div class="item-title">' + esc(p.name) + ' <span class="badge ' + (done >= total ? 'badge-green' : 'badge-amber') + '">' + done + ' / ' + total + ' Sessions</span> ' + (due > 0 ? '<span class="badge badge-red">Due ' + fmtRs(due) + '</span>' : '<span class="badge badge-green">Paid</span>') + '</div>' +
                   '<div class="item-meta"><strong>' + esc(pk.program || 'Custom Therapy') + '</strong> • Therapies: ' + esc(pk.therapy || '-') + '</div>' +
-                  '<div class="item-meta">📅 Start: ' + esc(pk.startDate) + ' • 👨‍⚕️ ' + esc(pk.doctor || DOCTORS[0]) + (pk.therapist ? (' • Therapist: ' + esc(pk.therapist)) : '') + '</div>' +
+                  '<div class="item-meta">📅 Start: ' + esc(fmtDate(pk.startDate)) + ' • 👨‍⚕️ ' + esc(pk.doctor || DOCTORS[0]) + (pk.therapist ? (' • Therapist: ' + esc(pk.therapist)) : '') + '</div>' +
                   '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
                 '</div>' +
                 '<div class="item-actions">' +
@@ -2035,7 +2143,7 @@
         '*🌿 Srishti Satva Clinic — Payment Receipt*\n' +
         'R-710, Mahalakshmi Nagar, Indore | Ph: 8109673356\n\n' +
         '🔢 Invoice No: ' + invoiceNo + '\n' +
-        '📅 Date: ' + (b.date || todayISO()) + '\n' +
+        '📅 Date: ' + fmtDate(b.date || todayISO()) + '\n' +
         '🧾 Service: ' + serviceText + '\n' +
         '💰 Total Amount: ' + fmtRs(b.total) + '\n' +
         '✅ Paid: ' + fmtRs(b.paid) + ' (' + (b.mode || 'Cash') + ')\n' +
@@ -2095,7 +2203,7 @@
               return '<div class="item-row">' +
                 '<div class="item-main">' +
                   '<div class="item-title">' + esc(pat.name) + ' <span class="badge badge-amber">' + esc(invNo) + '</span> <span class="badge ' + (due > 0 ? 'badge-red' : 'badge-green') + '">' + (due > 0 ? 'Due ' + fmtRs(due) : 'Paid') + '</span></div>' +
-                  '<div class="item-meta">📅 ' + esc(b.date) + ' • ' + esc(b.type) + ' • ' + esc(publicDesc) + '</div>' +
+                  '<div class="item-meta">📅 ' + esc(fmtDate(b.date)) + ' • ' + esc(b.type) + ' • ' + esc(publicDesc) + '</div>' +
                   '<div class="item-meta">Total: <strong>' + fmtRs(b.total) + '</strong> • Paid: ' + fmtRs(b.paid) + ' (' + esc(b.mode || 'Cash') + ')</div>' +
                 '</div>' +
                 '<div class="item-actions">' +
@@ -2143,7 +2251,7 @@
             '<div style="text-align:right;font-size:12px;color:#0d3322">' +
               '<strong>INVOICE / RECEIPT</strong><br>' +
               '<span style="color:#0d3322;font-weight:700">Invoice No: ' + esc(invoiceNo) + '</span><br>' +
-              '<span style="color:#555">Date: ' + esc(b.date) + '</span>' +
+              '<span style="color:#555">Date: ' + esc(fmtDate(b.date)) + '</span>' +
             '</div>' +
           '</div>' +
           '<div style="font-size:13px;margin-bottom:12px;line-height:1.6">' +
@@ -2249,12 +2357,12 @@
           '<div class="kpi-card"><div class="kpi-label">Monthly Collection</div><div class="kpi-val green">' + fmtRs(rep.totalIn) + '</div><div class="kpi-foot">💵 Cash: ' + fmtRs(rep.cashIn) + ' • 📱 Online: ' + fmtRs(rep.onlineIn) + '</div></div>' +
           '<div class="kpi-card"><div class="kpi-label">Monthly Expenses</div><div class="kpi-val red">' + fmtRs(rep.totalExp) + '</div><div class="kpi-foot">💵 Cash: ' + fmtRs(rep.cashExp) + ' • 📱 Online: ' + fmtRs(rep.onlineExp) + '</div></div>' +
           '<div class="kpi-card"><div class="kpi-label">Net Profit / Balance</div><div class="kpi-val ' + (rep.netTotal >= 0 ? 'green' : 'red') + '">' + fmtRs(rep.netTotal) + '</div><div class="kpi-foot">Cash Net: ' + fmtRs(rep.netCash) + ' • Online Net: ' + fmtRs(rep.netOnline) + '</div></div>' +
-          '<div class="kpi-card"><div class="kpi-label">Monthly OPD Visits</div><div class="kpi-val">' + rep.opdCount + '</div><div class="kpi-foot">Month: ' + esc(ym) + '</div></div>' +
+          '<div class="kpi-card"><div class="kpi-label">Monthly OPD Visits</div><div class="kpi-val">' + rep.opdCount + '</div><div class="kpi-foot">Month: ' + esc(fmtMonth(ym)) + '</div></div>' +
         '</div>' +
 
         '<div class="card">' +
           '<div class="section-head">' +
-            '<div><div class="section-title">📅 Day-wise Collection &amp; Expense (' + esc(ym) + ')</div><div class="section-sub">Har din ka OPD count, Cash, Online aur Expense hisab</div></div>' +
+            '<div><div class="section-title">📅 Day-wise Collection &amp; Expense (' + esc(fmtMonth(ym)) + ')</div><div class="section-sub">Har din ka OPD count, Cash, Online aur Expense hisab</div></div>' +
           '</div>' +
           '<div class="table-wrap">' +
             '<table class="rep-table">' +
@@ -2267,7 +2375,7 @@
                   const totExp = d.cashExp + d.onlineExp;
                   const net = totIn - totExp;
                   return '<tr>' +
-                    '<td><strong>' + esc(d.date) + '</strong></td>' +
+                    '<td><strong>' + esc(fmtDate(d.date)) + '</strong></td>' +
                     '<td class="num">' + d.opd + '</td>' +
                     '<td class="num">' + fmtRs(d.cashIn) + '</td>' +
                     '<td class="num">' + fmtRs(d.onlineIn) + '</td>' +
@@ -2302,7 +2410,7 @@
               '<div class="item-row">' +
                 '<div class="item-main">' +
                   '<div class="item-title">' + esc(ex.category || 'Expense') + ' <span class="badge badge-red">' + fmtRs(ex.amount) + '</span> <span class="badge ' + (isOnlineMode(ex.mode) ? 'badge-amber' : 'badge-green') + '">' + esc(ex.mode || 'Cash') + '</span></div>' +
-                  '<div class="item-meta">📅 ' + esc(ex.date) + (ex.description ? (' • ' + esc(ex.description)) : '') + '</div>' +
+                  '<div class="item-meta">📅 ' + esc(fmtDate(ex.date)) + (ex.description ? (' • ' + esc(ex.description)) : '') + '</div>' +
                 '</div>' +
                 '<div class="item-actions"><button type="button" class="btn btn-danger btn-sm" onclick="deleteExpense(\'' + esc(ex.id) + '\')">✕</button></div>' +
               '</div>'
@@ -2359,7 +2467,7 @@
         const rep = getMonthlyReportData(ym);
         const csvEsc = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
         const rows = [];
-        rows.push(['Srishti Satva Clinic — Monthly Accounts Report (' + ym + ')']);
+        rows.push(['Srishti Satva Clinic — Monthly Accounts Report (' + fmtMonth(ym) + ')']);
         rows.push([]);
         rows.push(['SUMMARY', 'Cash (Rs)', 'Online (Rs)', 'Total (Rs)']);
         rows.push(['Total Collection', rep.cashIn, rep.onlineIn, rep.totalIn]);
@@ -2372,14 +2480,14 @@
         rep.days.forEach(d => {
           const tIn = d.cashIn + d.onlineIn;
           const tExp = d.cashExp + d.onlineExp;
-          rows.push([d.date, d.opd, d.cashIn, d.onlineIn, tIn, d.cashExp, d.onlineExp, tExp, tIn - tExp]);
+          rows.push([fmtDate(d.date), d.opd, d.cashIn, d.onlineIn, tIn, d.cashExp, d.onlineExp, tExp, tIn - tExp]);
         });
         rows.push(['TOTAL', rep.opdCount, rep.cashIn, rep.onlineIn, rep.totalIn, rep.cashExp, rep.onlineExp, rep.totalExp, rep.netTotal]);
         rows.push([]);
         rows.push(['EXPENSE DETAILS']);
         rows.push(['Date', 'Category', 'Description', 'Mode', 'Amount']);
         rep.expenses.forEach(ex => {
-          rows.push([ex.date, ex.category, ex.description || '', ex.mode, ex.amount]);
+          rows.push([fmtDate(ex.date), ex.category, ex.description || '', ex.mode, ex.amount]);
         });
 
         const csvContent = '\uFEFF' + rows.map(r => r.map(csvEsc).join(',')).join('\r\n');
