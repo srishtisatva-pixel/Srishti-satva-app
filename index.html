@@ -74,6 +74,7 @@
     };
 
     docRef.onSnapshot((doc) => {
+      if (doc.metadata && doc.metadata.hasPendingWrites) return;
       const localTs = Number(localStorage.getItem(TS_KEY) || 0);
       if (!doc.exists) {
         if (localTs > 0 || localStorage.getItem('srishti_satva_clinic_v4')) {
@@ -854,7 +855,7 @@
 
     function switchTab(tab) {
       state.activeTab = tab;
-      saveState();
+      safeSet(STORAGE_KEY, JSON.stringify(state));
       toggleSidebar(false);
       renderApp();
       window.scrollTo({ top: 0, behavior: 'smooth' });
