@@ -1275,32 +1275,71 @@
       showToast('OPD visit saved & invoice generated!');
     }
 
+    function markBillPaidFromProfile(billId, patientId) {
+      markBillPaid(billId);
+      openPatientProfile(patientId);
+    }
+
     function openPatientProfile(patientId) {
       const p = getPatient(patientId);
       const visits = state.visits.filter(v => v.patientId === patientId);
       const pks = state.panchakarma.filter(pk => pk.patientId === patientId);
+      const bills = state.bills.filter(b => b.patientId === patientId);
+      const totalPaid = bills.reduce((s, b) => s + Number(b.paid || 0), 0);
+      const totalDue = bills.reduce((s, b) => s + Math.max(0, Number(b.total || 0) - Number(b.paid || 0)), 0);
+
       openModal('Patient History — ' + p.name, '' +
-        '<div style="margin-bottom:12px;font-size:13px">' +
+        '<div style="margin-bottom:12px;font-size:13px;background:var(--ivory-50);padding:10px 12px;border-radius:10px;border:1px solid var(--ivory-200)">' +
           '<strong>ID:</strong> ' + esc(p.code || '-') + ' • <strong>Phone:</strong> ' + esc(p.phone || '-') + '<br>' +
-          '<strong>Age/Gender:</strong> ' + esc(p.age || '-') + ' / ' + esc(p.gender || '-') + (p.prakriti ? (' • <strong>Prakriti:</strong> ' + esc(p.prakriti)) : '') +
+          '<strong>Age/Gender:</strong> ' + esc(p.age || '-') + ' / ' + esc(p.gender || '-') + (p.prakriti ? (' • <strong>Prakriti:</strong> ' + esc(p.prakriti)) : '') + '<br>' +
+          '<strong>Total Paid:</strong> <span style="color:var(--forest-700);font-weight:700">' + fmtRs(totalPaid) + '</span>' +
+          (totalDue > 0 ? (' • <strong>Pending Due:</strong> <span style="color:var(--red-600);font-weight:700">' + fmtRs(totalDue) + '</span>') : ' • <span style="color:var(--forest-700);font-weight:700">No Dues ✓</span>') +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' +
+            '<button type="button" class="btn btn-primary btn-sm" onclick="openOpdModal(\'' + esc(p.id) + '\')">+ New OPD</button>' +
+            '<button type="button" class="btn btn-amber btn-sm" onclick="openDispenseModal(\'' + esc(p.id) + '\')">💊 Dispense Medicine</button>' +
+          '</div>' +
         '</div>' +
-        '<div class="section-title" style="font-size:14px;margin-bottom:8px">OPD Visits (' + visits.length + ')</div>' +
+
+        '<div class="section-title" style="font-size:14px;margin-bottom:8px">🧾 Bills &amp; Receipts (' + bills.length + ')</div>' +
+        '<div class="item-list" style="margin-bottom:14px">' +
+          (bills.map(b => {
+            const due = Math.max(0, Number(b.total || 0) - Number(b.paid || 0));
+            const invNo = b.invoiceNo || ('SS-INV-' + String(b.id || '').slice(-4).toUpperCase());
+            const publicDesc = getPublicBillLabel(b);
+            return '<div class="item-row">' +
+              '<div class="item-main">' +
+                '<div class="item-title" style="font-size:13px">' + esc(invNo) + ' <span class="badge badge-amber">' + esc(b.type || 'Bill') + '</span> <span class="badge ' + (due > 0 ? 'badge-red' : 'badge-green') + '">' + (due > 0 ? 'Due ' + fmtRs(due) : 'Paid') + '</span></div>' +
+                '<div class="item-meta">📅 ' + esc(fmtDate(b.date)) + ' • ' + esc(publicDesc) + '</div>' +
+                '<div class="item-meta">Total: <strong>' + fmtRs(b.total) + '</strong> • Paid: ' + fmtRs(b.paid) + ' (' + esc(b.mode || 'Cash') + ')</div>' +
+                (b.internalMedicines ? '<div style="margin-top:5px;padding:6px 8px;background:#fef9ec;border:1px solid #fde68a;border-radius:8px;font-size:11px;color:#92400e">🔒 <strong>Dispensed Medicines (Doctor Only):</strong> ' + esc(b.internalMedicines) + '</div>' : '') +
+              '</div>' +
+              '<div class="item-actions">' +
+                (due > 0 ? '<button type="button" class="btn btn-amber btn-sm" onclick="markBillPaidFromProfile(\'' + esc(b.id) + '\', \'' + esc(p.id) + '\')">Collect ' + fmtRs(due) + '</button>' : '') +
+                '<button type="button" class="btn btn-soft btn-sm" onclick="sendBillWhatsApp(\'' + esc(b.id) + '\')">📲 WhatsApp</button>' +
+                '<button type="button" class="btn btn-outline btn-sm" onclick="printBill(\'' + esc(b.id) + '\')">🧾 Receipt</button>' +
+              '</div>' +
+            '</div>';
+          }).join('') || '<p class="section-sub">No bills recorded yet.</p>') +
+        '</div>' +
+
+        '<div class="section-title" style="font-size:14px;margin-bottom:8px">🩺 OPD Visits (' + visits.length + ')</div>' +
         '<div class="item-list" style="margin-bottom:14px">' +
           (visits.map(v =>
             '<div class="item-row">' +
               '<div class="item-main">' +
-                '<div class="item-title">' + esc(fmtDate(v.date)) + ' — ' + esc(v.doctor) + '</div>' +
+                '<div class="item-title" style="font-size:13px">' + esc(fmtDate(v.date)) + ' — ' + esc(v.doctor) + '</div>' +
                 '<div class="item-meta"><strong>Complaints:</strong> ' + esc(v.complaints || '-') + ' | <strong>Diagnosis:</strong> ' + esc(v.diagnosis || '-') + '</div>' +
               '</div>' +
             '</div>'
           ).join('') || '<p class="section-sub">No OPD visits yet.</p>') +
         '</div>' +
-        '<div class="section-title" style="font-size:14px;margin-bottom:8px">Panchakarma (' + pks.length + ')</div>' +
+
+        '<div class="section-title" style="font-size:14px;margin-bottom:8px">🌿 Panchakarma (' + pks.length + ')</div>' +
         '<div class="item-list">' +
           (pks.map(pk =>
             '<div class="item-row">' +
               '<div class="item-main">' +
-                '<div class="item-title">' + esc(pk.program || pk.therapy) + ' (' + Number(pk.completedDays || 0) + '/' + Number(pk.totalDays || 1) + ' Days)</div>' +
+                '<div class="item-title" style="font-size:13px">' + esc(pk.program || pk.therapy) + ' (' + Number(pk.completedDays || 0) + '/' + Number(pk.totalDays || 1) + ' Days)</div>' +
                 '<div class="item-meta">Start: ' + esc(fmtDate(pk.startDate)) + ' • ' + esc(pk.therapy) + '</div>' +
               '</div>' +
             '</div>'
@@ -1543,16 +1582,23 @@
               const total = Math.max(1, Number(pk.totalDays || 1));
               const pct = Math.min(100, Math.round((done / total) * 100));
               const due = Math.max(0, Number(pk.totalFee || 0) - Number(pk.paidFee || 0));
+              const dispBills = state.bills.filter(b => b.patientId === pk.patientId && b.type === 'Dispensing');
+              const dispPreview = dispBills.slice(0, 2).map(b =>
+                esc(fmtDate(b.date)) + ': ' + esc(b.internalMedicines || getPublicBillLabel(b)) + ' (' + fmtRs(b.total) + ')'
+              ).join(' | ');
               return '<div class="item-row">' +
                 '<div class="item-main">' +
                   '<div class="item-title">' + esc(p.name) + ' <span class="badge ' + (done >= total ? 'badge-green' : 'badge-amber') + '">' + done + ' / ' + total + ' Sessions</span> ' + (due > 0 ? '<span class="badge badge-red">Due ' + fmtRs(due) + '</span>' : '<span class="badge badge-green">Paid</span>') + '</div>' +
                   '<div class="item-meta"><strong>' + esc(pk.program || 'Custom Therapy') + '</strong> • Therapies: ' + esc(pk.therapy || '-') + '</div>' +
                   '<div class="item-meta">📅 Start: ' + esc(fmtDate(pk.startDate)) + ' • 👨‍⚕️ ' + esc(pk.doctor || DOCTORS[0]) + (pk.therapist ? (' • Therapist: ' + esc(pk.therapist)) : '') + '</div>' +
+                  (dispBills.length ? '<div style="margin-top:5px;padding:5px 8px;background:#fef9ec;border:1px solid #fde68a;border-radius:8px;font-size:11px;color:#92400e">💊 <strong>Dispensed (' + dispBills.length + '):</strong> ' + dispPreview + (dispBills.length > 2 ? ' ...' : '') + '</div>' : '') +
                   '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
                 '</div>' +
                 '<div class="item-actions">' +
                   '<button type="button" class="btn btn-outline btn-sm" onclick="stepPkDay(\'' + esc(pk.id) + '\', -1)">-1 Day</button>' +
                   '<button type="button" class="btn btn-primary btn-sm" onclick="stepPkDay(\'' + esc(pk.id) + '\', 1)">+1 Day</button>' +
+                  '<button type="button" class="btn btn-amber btn-sm" onclick="openDispenseModal(\'' + esc(pk.patientId) + '\')">💊 Dispense</button>' +
+                  '<button type="button" class="btn btn-soft btn-sm" onclick="openPatientProfile(\'' + esc(pk.patientId) + '\')">History</button>' +
                   (due > 0 ? '<button type="button" class="btn btn-amber btn-sm" onclick="collectPkDue(\'' + esc(pk.id) + '\')">Collect ' + fmtRs(due) + '</button>' : '') +
                   '<button type="button" class="btn btn-outline btn-sm" onclick="openPkModal(\'' + esc(pk.id) + '\')">Edit</button>' +
                   '<button type="button" class="btn btn-danger btn-sm" onclick="deletePk(\'' + esc(pk.id) + '\')">✕</button>' +
