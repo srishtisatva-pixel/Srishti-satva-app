@@ -883,9 +883,18 @@
     let patViewMode = 'all'; // 'all' or 'opd_date'
     let opdSelectedDate = todayISO();
     let reportMonth = todayISO().slice(0, 7);
+    let billMonth = todayISO().slice(0, 7);
     let fuFilter = 'tomorrow';
     let pkFilter = 'all';
     let billFilter = 'all';
+
+    function prevMonthYM(ym) {
+      const base = ym && /^\d{4}-\d{2}$/.test(ym) ? ym : todayISO().slice(0, 7);
+      const parts = base.split('-');
+      let y = parseInt(parts[0], 10), m = parseInt(parts[1], 10) - 1;
+      if (m <= 0) { m = 12; y -= 1; }
+      return y + '-' + String(m).padStart(2, '0');
+    }
     let medSearch = '';
     let dispenseCart = [];
     let confirmCallback = null;
@@ -1052,11 +1061,11 @@
       return '' +
         '<div class="kpi-grid">' +
           '<div class="kpi-card" onclick="switchTab(\'accounts\')"><div class="kpi-label">Today\'s Collection</div><div class="kpi-val green">' + fmtRs(todayColl) + '</div><div class="kpi-foot">Cash: ' + fmtRs(todayCash) + ' • Online: ' + fmtRs(todayOnline) + '</div></div>' +
-          '<div class="kpi-card" onclick="reportMonth=\'' + curMonth + '\';switchTab(\'accounts\')"><div class="kpi-label">Monthly Collection</div><div class="kpi-val green">' + fmtRs(monthColl) + '</div><div class="kpi-foot">Exp: ' + fmtRs(monthExp) + ' • Net: ' + fmtRs(monthColl - monthExp) + '</div></div>' +
+          '<div class="kpi-card" onclick="reportMonth=\'' + curMonth + '\';switchTab(\'accounts\')"><div class="kpi-label">' + esc(fmtMonth(curMonth)) + ' Collection</div><div class="kpi-val green">' + fmtRs(monthColl) + '</div><div class="kpi-foot">Exp: ' + fmtRs(monthExp) + ' • Net Profit: ' + fmtRs(monthColl - monthExp) + '</div></div>' +
           '<div class="kpi-card" onclick="patViewMode=\'opd_date\';opdSelectedDate=\'' + today + '\';switchTab(\'patients\')"><div class="kpi-label">Today\'s OPD</div><div class="kpi-val">' + todayOpdCount + '</div><div class="kpi-foot">Total Patients: ' + state.patients.length + '</div></div>' +
           '<div class="kpi-card" onclick="fuFilter=\'tomorrow\';switchTab(\'followups\')"><div class="kpi-label">24h Follow-up Alert</div><div class="kpi-val amber">' + fu24h.length + '</div><div class="kpi-foot">Today/Overdue: ' + fuDueToday.length + '</div></div>' +
           '<div class="kpi-card" onclick="switchTab(\'panchakarma\')"><div class="kpi-label">Active Panchakarma</div><div class="kpi-val">' + activePk.length + '</div><div class="kpi-foot">' + state.programs.length + ' Programs</div></div>' +
-          '<div class="kpi-card" onclick="billFilter=\'pending\';switchTab(\'billing\')"><div class="kpi-label">Pending Dues</div><div class="kpi-val ' + (totalDues > 0 ? 'red' : 'green') + '">' + fmtRs(totalDues) + '</div><div class="kpi-foot">Low Stock: ' + lowMeds.length + '</div></div>' +
+          '<div class="kpi-card" onclick="billMonth=\'\';billFilter=\'pending\';switchTab(\'billing\')"><div class="kpi-label">Pending Dues</div><div class="kpi-val ' + (totalDues > 0 ? 'red' : 'green') + '">' + fmtRs(totalDues) + '</div><div class="kpi-foot">Low Stock: ' + lowMeds.length + '</div></div>' +
         '</div>' +
 
         '<div class="grid-2">' +
@@ -2368,9 +2377,26 @@
     }
 
     function renderBillingTab() {
-      const totalRev = state.bills.reduce((s, b) => s + Number(b.paid || 0), 0);
-      const totalDue = state.bills.reduce((s, b) => s + Math.max(0, Number(b.total || 0) - Number(b.paid || 0)), 0);
-      const list = state.bills.filter(b => {
+      const curYM = todayISO().slice(0, 7);
+      const prevYM = prevMonthYM(curYM);
+      const selYM = billMonth; // '' means All Time
+      const scopedBills = selYM
+        ? state.bills.filter(b => String(b.date || '').startsWith(selYM))
+        : state.bills;
+      const scopedExps = selYM
+        ? (state.expenses || []).filter(e => String(e.date || '').startsWith(selYM))
+        : (state.expenses || []);
+
+      const totalRev = scopedBills.reduce((s, b) => s + Number(b.paid || 0), 0);
+      const cashRev = scopedBills.filter(b => !isOnlineMode(b.mode)).reduce((s, b) => s + Number(b.paid || 0), 0);
+      const onlineRev = scopedBills.filter(b => isOnlineMode(b.mode)).reduce((s, b) => s + Number(b.paid || 0), 0);
+      const totalExp = scopedExps.reduce((s, e) => s + Number(e.amount || 0), 0);
+      const netProfit = totalRev - totalExp;
+      const totalDue = scopedBills.reduce((s, b) => s + Math.max(0, Number(b.total || 0) - Number(b.paid || 0)), 0);
+      const allTimeDue = state.bills.reduce((s, b) => s + Math.max(0, Number(b.total || 0) - Number(b.paid || 0)), 0);
+      const periodLabel = selYM ? fmtMonth(selYM) : 'All Time';
+
+      const list = scopedBills.filter(b => {
         const due = Math.max(0, Number(b.total || 0) - Number(b.paid || 0));
         if (billFilter === 'pending') return due > 0;
         if (billFilter === 'paid') return due === 0;
@@ -2378,15 +2404,27 @@
       });
 
       return '' +
+        '<div class="card" style="margin-bottom:14px">' +
+          '<div class="section-head" style="margin-bottom:0">' +
+            '<div><div class="section-title">🧾 Billing &amp; Dues — ' + esc(periodLabel) + '</div><div class="section-sub">Har mahine ka collection aur net profit alag-alag track hota hai</div></div>' +
+            '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">' +
+              '<input type="month" class="input" style="max-width:160px" value="' + esc(selYM || curYM) + '" onchange="billMonth=this.value;renderApp()" />' +
+              '<button type="button" class="btn btn-sm ' + (selYM === curYM ? 'btn-primary' : 'btn-outline') + '" onclick="billMonth=\'' + curYM + '\';renderApp()">This Month</button>' +
+              '<button type="button" class="btn btn-sm ' + (selYM === prevYM ? 'btn-primary' : 'btn-outline') + '" onclick="billMonth=\'' + prevYM + '\';renderApp()">Last Month</button>' +
+              '<button type="button" class="btn btn-sm ' + (!selYM ? 'btn-amber' : 'btn-outline') + '" onclick="billMonth=\'\';renderApp()">All Time</button>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+
         '<div class="kpi-grid">' +
-          '<div class="kpi-card"><div class="kpi-label">Total Collected</div><div class="kpi-val green">' + fmtRs(totalRev) + '</div></div>' +
-          '<div class="kpi-card"><div class="kpi-label">Pending Dues</div><div class="kpi-val ' + (totalDue > 0 ? 'red' : 'green') + '">' + fmtRs(totalDue) + '</div></div>' +
-          '<div class="kpi-card"><div class="kpi-label">Total Invoices</div><div class="kpi-val">' + state.bills.length + '</div></div>' +
+          '<div class="kpi-card"><div class="kpi-label">Collected (' + esc(periodLabel) + ')</div><div class="kpi-val green">' + fmtRs(totalRev) + '</div><div class="kpi-foot">💵 Cash: ' + fmtRs(cashRev) + ' • 📱 Online: ' + fmtRs(onlineRev) + '</div></div>' +
+          '<div class="kpi-card" onclick="reportMonth=\'' + esc(selYM || curYM) + '\';switchTab(\'accounts\')"><div class="kpi-label">Net Profit (' + esc(periodLabel) + ')</div><div class="kpi-val ' + (netProfit >= 0 ? 'green' : 'red') + '">' + fmtRs(netProfit) + '</div><div class="kpi-foot">Expenses: ' + fmtRs(totalExp) + ' • View Report</div></div>' +
+          '<div class="kpi-card" onclick="billFilter=\'pending\';renderApp()"><div class="kpi-label">Pending Dues (' + esc(periodLabel) + ')</div><div class="kpi-val ' + (totalDue > 0 ? 'red' : 'green') + '">' + fmtRs(totalDue) + '</div><div class="kpi-foot">' + (selYM && allTimeDue !== totalDue ? ('All-Time Dues: ' + fmtRs(allTimeDue)) : (scopedBills.length + ' Invoices')) + '</div></div>' +
         '</div>' +
         '<div class="card">' +
           '<div class="section-head">' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
-              '<button type="button" class="btn btn-sm ' + (billFilter === 'all' ? 'btn-primary' : 'btn-outline') + '" onclick="billFilter=\'all\';renderApp()">All</button>' +
+              '<button type="button" class="btn btn-sm ' + (billFilter === 'all' ? 'btn-primary' : 'btn-outline') + '" onclick="billFilter=\'all\';renderApp()">All (' + scopedBills.length + ')</button>' +
               '<button type="button" class="btn btn-sm ' + (billFilter === 'pending' ? 'btn-danger' : 'btn-outline') + '" onclick="billFilter=\'pending\';renderApp()">Pending Dues</button>' +
               '<button type="button" class="btn btn-sm ' + (billFilter === 'paid' ? 'btn-primary' : 'btn-outline') + '" onclick="billFilter=\'paid\';renderApp()">Paid</button>' +
             '</div>' +
@@ -2411,7 +2449,7 @@
                   '<button type="button" class="btn btn-danger btn-sm" onclick="deleteBill(\'' + esc(b.id) + '\')">✕</button>' +
                 '</div>' +
               '</div>';
-            }).join('') || '<p class="section-sub">No bills found.</p>') +
+            }).join('') || '<p class="section-sub">Is mahine mein abhi koi bill nahi bana hai.</p>') +
           '</div>' +
         '</div>';
     }
@@ -2535,6 +2573,28 @@
       };
     }
 
+    function getAllMonthsSummary() {
+      const monthSet = new Set();
+      const curYM = todayISO().slice(0, 7);
+      monthSet.add(curYM);
+      state.bills.forEach(b => { if (b.date && String(b.date).length >= 7) monthSet.add(String(b.date).slice(0, 7)); });
+      (state.expenses || []).forEach(e => { if (e.date && String(e.date).length >= 7) monthSet.add(String(e.date).slice(0, 7)); });
+      state.visits.forEach(v => { if (v.date && String(v.date).length >= 7) monthSet.add(String(v.date).slice(0, 7)); });
+      return Array.from(monthSet).sort((a, b) => b.localeCompare(a)).map(ym => {
+        const r = getMonthlyReportData(ym);
+        return {
+          ym: ym,
+          isCurrent: ym === curYM,
+          opdCount: r.opdCount,
+          cashIn: r.cashIn,
+          onlineIn: r.onlineIn,
+          totalIn: r.totalIn,
+          totalExp: r.totalExp,
+          netTotal: r.netTotal
+        };
+      });
+    }
+
     function renderAccountsTab() {
       const ym = reportMonth || todayISO().slice(0, 7);
       const rep = getMonthlyReportData(ym);
@@ -2594,6 +2654,32 @@
                 '<td class="num">' + fmtRs(rep.onlineExp) + '</td>' +
                 '<td class="num">' + fmtRs(rep.netTotal) + '</td>' +
               '</tr></tfoot>' +
+            '</table>' +
+          '</div>' +
+        '</div>' +
+
+        '<div class="card">' +
+          '<div class="section-head">' +
+            '<div><div class="section-title">📊 Month-wise Closing &amp; Net Profit Summary</div><div class="section-sub">Har mahine ka alag-alag final hisab — pichla mahina closed, naya mahina fresh ₹0 se</div></div>' +
+          '</div>' +
+          '<div class="table-wrap">' +
+            '<table class="rep-table">' +
+              '<thead><tr>' +
+                '<th>Month</th><th>Status</th><th class="num">OPD</th><th class="num">Collection</th><th class="num">Expenses</th><th class="num">Net Profit</th><th>Action</th>' +
+              '</tr></thead>' +
+              '<tbody>' +
+                getAllMonthsSummary().map(m =>
+                  '<tr style="' + (m.ym === ym ? 'background:var(--forest-100)' : '') + '">' +
+                    '<td><strong>' + esc(fmtMonth(m.ym)) + '</strong></td>' +
+                    '<td><span class="badge ' + (m.isCurrent ? 'badge-amber' : 'badge-green') + '">' + (m.isCurrent ? 'Running' : 'Closed') + '</span></td>' +
+                    '<td class="num">' + m.opdCount + '</td>' +
+                    '<td class="num" style="color:var(--forest-700);font-weight:700">' + fmtRs(m.totalIn) + '</td>' +
+                    '<td class="num" style="color:var(--red-600)">' + fmtRs(m.totalExp) + '</td>' +
+                    '<td class="num" style="font-weight:800;color:' + (m.netTotal >= 0 ? 'var(--forest-700)' : 'var(--red-600)') + '">' + fmtRs(m.netTotal) + '</td>' +
+                    '<td><button type="button" class="btn btn-outline btn-sm" onclick="reportMonth=\'' + esc(m.ym) + '\';renderApp()">View</button></td>' +
+                  '</tr>'
+                ).join('') +
+              '</tbody>' +
             '</table>' +
           '</div>' +
         '</div>' +
