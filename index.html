@@ -1113,7 +1113,7 @@
         '<div class="card" style="margin-top:14px;border-color:' + (lowMeds.length ? '#fecaca' : 'var(--ivory-200)') + '">' +
           '<div class="section-head">' +
             '<div><div class="section-title">⚠️ Low Stock Medicine Alert (' + lowMeds.length + ')</div><div class="section-sub">Out of Stock: ' + lowMeds.filter(m => Number(m.stock || 0) <= 0).length + ' • Running Low (≤ Alert Limit): ' + lowMeds.filter(m => Number(m.stock || 0) > 0).length + '</div></div>' +
-            '<button type="button" class="btn btn-amber btn-sm" onclick="switchTab('pharmacy')">Manage All Stock</button>' +
+            '<button type="button" class="btn btn-amber btn-sm" onclick="switchTab(\'pharmacy\')">Manage All Stock</button>' +
           '</div>' +
           '<div class="item-list">' +
             (lowMeds.slice().sort((a, b) => Number(a.stock || 0) - Number(b.stock || 0)).slice(0, 12).map(m => {
@@ -1125,12 +1125,12 @@
                   '<div class="item-meta">Alert Limit: ' + esc(fmtMedStock(m.minStock != null ? m.minStock : 100, unit)) + '</div>' +
                 '</div>' +
                 '<div class="item-actions">' +
-                  '<button type="button" class="btn btn-soft btn-sm" onclick="restockMed('' + esc(m.id) + '', 500)">+500 ' + esc(unit) + '</button>' +
-                  '<button type="button" class="btn btn-outline btn-sm" onclick="openMedModal('' + esc(m.id) + '')">Edit</button>' +
+                  '<button type="button" class="btn btn-soft btn-sm" onclick="restockMed(\'' + esc(m.id) + '\', 500)">+500 ' + esc(unit) + '</button>' +
+                  '<button type="button" class="btn btn-outline btn-sm" onclick="openMedModal(\'' + esc(m.id) + '\')">Edit</button>' +
                 '</div>' +
               '</div>';
             }).join('') || '<p class="section-sub">Sabhi medicines ka stock sufficient hai ✓</p>') +
-            (lowMeds.length > 12 ? '<div style="text-align:center;margin-top:6px"><button type="button" class="btn btn-outline btn-sm" onclick="switchTab('pharmacy')">View All ' + lowMeds.length + ' Low Stock Medicines →</button></div>' : '') +
+            (lowMeds.length > 12 ? '<div style="text-align:center;margin-top:6px"><button type="button" class="btn btn-outline btn-sm" onclick="switchTab(\'pharmacy\')">View All ' + lowMeds.length + ' Low Stock Medicines →</button></div>' : '') +
           '</div>' +
         '</div>';
     }
