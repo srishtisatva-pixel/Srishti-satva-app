@@ -1108,6 +1108,30 @@
               }).join('') || '<p class="section-sub">No active Panchakarma sessions.</p>') +
             '</div>' +
           '</div>' +
+        '</div>' +
+
+        '<div class="card" style="margin-top:14px;border-color:' + (lowMeds.length ? '#fecaca' : 'var(--ivory-200)') + '">' +
+          '<div class="section-head">' +
+            '<div><div class="section-title">⚠️ Low Stock Medicine Alert (' + lowMeds.length + ')</div><div class="section-sub">Out of Stock: ' + lowMeds.filter(m => Number(m.stock || 0) <= 0).length + ' • Running Low (≤ Alert Limit): ' + lowMeds.filter(m => Number(m.stock || 0) > 0).length + '</div></div>' +
+            '<button type="button" class="btn btn-amber btn-sm" onclick="switchTab('pharmacy')">Manage All Stock</button>' +
+          '</div>' +
+          '<div class="item-list">' +
+            (lowMeds.slice().sort((a, b) => Number(a.stock || 0) - Number(b.stock || 0)).slice(0, 12).map(m => {
+              const unit = getMedUnit(m);
+              const isOut = Number(m.stock || 0) <= 0;
+              return '<div class="item-row" style="padding:9px 12px">' +
+                '<div class="item-main">' +
+                  '<div class="item-title" style="font-size:13px">' + esc(m.name) + ' <span class="badge badge-red">' + (isOut ? 'Out of Stock (0)' : esc(fmtMedStock(m.stock, unit))) + '</span></div>' +
+                  '<div class="item-meta">Alert Limit: ' + esc(fmtMedStock(m.minStock != null ? m.minStock : 100, unit)) + '</div>' +
+                '</div>' +
+                '<div class="item-actions">' +
+                  '<button type="button" class="btn btn-soft btn-sm" onclick="restockMed('' + esc(m.id) + '', 500)">+500 ' + esc(unit) + '</button>' +
+                  '<button type="button" class="btn btn-outline btn-sm" onclick="openMedModal('' + esc(m.id) + '')">Edit</button>' +
+                '</div>' +
+              '</div>';
+            }).join('') || '<p class="section-sub">Sabhi medicines ka stock sufficient hai ✓</p>') +
+            (lowMeds.length > 12 ? '<div style="text-align:center;margin-top:6px"><button type="button" class="btn btn-outline btn-sm" onclick="switchTab('pharmacy')">View All ' + lowMeds.length + ' Low Stock Medicines →</button></div>' : '') +
+          '</div>' +
         '</div>';
     }
 
@@ -2392,11 +2416,19 @@
       const onlineRev = scopedBills.filter(b => isOnlineMode(b.mode)).reduce((s, b) => s + Number(b.paid || 0), 0);
       const totalExp = scopedExps.reduce((s, e) => s + Number(e.amount || 0), 0);
       const netProfit = totalRev - totalExp;
-      const totalDue = scopedBills.reduce((s, b) => s + Math.max(0, Number(b.total || 0) - Number(b.paid || 0)), 0);
+      const carriedBills = (selYM === curYM)
+        ? state.bills.filter(b => String(b.date || '').slice(0, 7) < curYM && Math.max(0, Number(b.total || 0) - Number(b.paid || 0)) > 0)
+        : [];
+      const carriedDue = carriedBills.reduce((s, b) => s + Math.max(0, Number(b.total || 0) - Number(b.paid || 0)), 0);
+      const monthOnlyDue = scopedBills.reduce((s, b) => s + Math.max(0, Number(b.total || 0) - Number(b.paid || 0)), 0);
+      const totalDue = monthOnlyDue + carriedDue;
       const allTimeDue = state.bills.reduce((s, b) => s + Math.max(0, Number(b.total || 0) - Number(b.paid || 0)), 0);
       const periodLabel = selYM ? fmtMonth(selYM) : 'All Time';
 
-      const list = scopedBills.filter(b => {
+      const combinedBills = (selYM === curYM && billFilter !== 'paid')
+        ? carriedBills.concat(scopedBills)
+        : scopedBills;
+      const list = combinedBills.filter(b => {
         const due = Math.max(0, Number(b.total || 0) - Number(b.paid || 0));
         if (billFilter === 'pending') return due > 0;
         if (billFilter === 'paid') return due === 0;
@@ -2419,7 +2451,7 @@
         '<div class="kpi-grid">' +
           '<div class="kpi-card"><div class="kpi-label">Collected (' + esc(periodLabel) + ')</div><div class="kpi-val green">' + fmtRs(totalRev) + '</div><div class="kpi-foot">💵 Cash: ' + fmtRs(cashRev) + ' • 📱 Online: ' + fmtRs(onlineRev) + '</div></div>' +
           '<div class="kpi-card" onclick="reportMonth=\'' + esc(selYM || curYM) + '\';switchTab(\'accounts\')"><div class="kpi-label">Net Profit (' + esc(periodLabel) + ')</div><div class="kpi-val ' + (netProfit >= 0 ? 'green' : 'red') + '">' + fmtRs(netProfit) + '</div><div class="kpi-foot">Expenses: ' + fmtRs(totalExp) + ' • View Report</div></div>' +
-          '<div class="kpi-card" onclick="billFilter=\'pending\';renderApp()"><div class="kpi-label">Pending Dues (' + esc(periodLabel) + ')</div><div class="kpi-val ' + (totalDue > 0 ? 'red' : 'green') + '">' + fmtRs(totalDue) + '</div><div class="kpi-foot">' + (selYM && allTimeDue !== totalDue ? ('All-Time Dues: ' + fmtRs(allTimeDue)) : (scopedBills.length + ' Invoices')) + '</div></div>' +
+          '<div class="kpi-card" onclick="billFilter=\'pending\';renderApp()"><div class="kpi-label">Pending Dues (' + esc(periodLabel) + ')</div><div class="kpi-val ' + (totalDue > 0 ? 'red' : 'green') + '">' + fmtRs(totalDue) + '</div><div class="kpi-foot">' + (carriedDue > 0 ? ('Carried Forward: ' + fmtRs(carriedDue)) : (selYM && allTimeDue !== totalDue ? ('All-Time Dues: ' + fmtRs(allTimeDue)) : (scopedBills.length + ' Invoices'))) + '</div></div>' +
         '</div>' +
         '<div class="card">' +
           '<div class="section-head">' +
@@ -2438,7 +2470,7 @@
               const invNo = b.invoiceNo || ('SS-INV-' + String(b.id || '').slice(-4).toUpperCase());
               return '<div class="item-row">' +
                 '<div class="item-main">' +
-                  '<div class="item-title">' + esc(pat.name) + ' <span class="badge badge-amber">' + esc(invNo) + '</span> <span class="badge ' + (due > 0 ? 'badge-red' : 'badge-green') + '">' + (due > 0 ? 'Due ' + fmtRs(due) : 'Paid') + '</span></div>' +
+                  '<div class="item-title">' + esc(pat.name) + ' <span class="badge badge-amber">' + esc(invNo) + '</span> <span class="badge ' + (due > 0 ? 'badge-red' : 'badge-green') + '">' + (due > 0 ? 'Due ' + fmtRs(due) : 'Paid') + '</span>' + ((selYM === curYM && String(b.date || '').slice(0, 7) < curYM) ? ' <span class="badge badge-red">↪ Carried Forward</span>' : '') + '</div>' +
                   '<div class="item-meta">📅 ' + esc(fmtDate(b.date)) + ' • ' + esc(b.type) + ' • ' + esc(publicDesc) + '</div>' +
                   '<div class="item-meta">Total: <strong>' + fmtRs(b.total) + '</strong> • Paid: ' + fmtRs(b.paid) + ' (' + esc(b.mode || 'Cash') + ')</div>' +
                 '</div>' +
@@ -2457,9 +2489,33 @@
     function markBillPaid(id) {
       const b = state.bills.find(x => x.id === id);
       if (!b) return;
-      b.paid = b.total;
-      if (b.mode === 'Unpaid') b.mode = 'Cash';
-      saveState(); renderApp(); showToast('Payment collected!');
+      const due = Math.max(0, Number(b.total || 0) - Number(b.paid || 0));
+      if (due <= 0) return;
+      const curYM = todayISO().slice(0, 7);
+      const billYM = String(b.date || '').slice(0, 7);
+      if (billYM && billYM !== curYM) {
+        // Previous month is closed: keep old month's paid amount intact & add collected due to current month
+        const oldInv = b.invoiceNo || ('SS-INV-' + String(b.id || '').slice(-4).toUpperCase());
+        b.originalTotal = b.originalTotal || Number(b.total || 0);
+        b.total = Number(b.paid || 0);
+        state.bills.unshift({
+          id: uid('b'),
+          invoiceNo: generateInvoiceNo(),
+          patientId: b.patientId,
+          date: todayISO(),
+          type: b.type || 'Due Recovery',
+          items: 'Previous Due Collected (' + oldInv + ' • ' + fmtDate(b.date) + ') — ' + getPublicBillLabel(b),
+          total: due,
+          paid: due,
+          mode: (b.mode && b.mode !== 'Unpaid') ? b.mode : 'Cash'
+        });
+        saveState(); renderApp();
+        showToast(fmtRs(due) + ' collected & added to ' + fmtMonth(curYM) + '!');
+      } else {
+        b.paid = b.total;
+        if (b.mode === 'Unpaid') b.mode = 'Cash';
+        saveState(); renderApp(); showToast('Payment collected!');
+      }
     }
 
     function deleteBill(id) {
