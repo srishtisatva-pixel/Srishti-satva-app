@@ -896,6 +896,8 @@
       return y + '-' + String(m).padStart(2, '0');
     }
     let medSearch = '';
+    let medStockFilter = 'all'; // 'all' or 'low'
+    let lowStockModalFilter = 'all'; // 'all', 'out', 'low'
     let dispenseCart = [];
     let confirmCallback = null;
     let toastTimer = null;
@@ -1057,6 +1059,9 @@
       const fuDueToday = state.followUps.filter(f => f.status !== 'Done' && f.date <= today);
       const activePk = state.panchakarma.filter(p => Number(p.completedDays || 0) < Number(p.totalDays || 1));
       const lowMeds = state.medicines.filter(m => Number(m.stock || 0) <= Number(m.minStock || 100));
+      const outMedsCount = lowMeds.filter(m => Number(m.stock || 0) <= 0).length;
+      const runLowCount = lowMeds.length - outMedsCount;
+      const pendingBillsCount = state.bills.filter(b => Math.max(0, Number(b.total || 0) - Number(b.paid || 0)) > 0).length;
 
       return '' +
         '<div class="kpi-grid">' +
@@ -1065,7 +1070,8 @@
           '<div class="kpi-card" onclick="patViewMode=\'opd_date\';opdSelectedDate=\'' + today + '\';switchTab(\'patients\')"><div class="kpi-label">Today\'s OPD</div><div class="kpi-val">' + todayOpdCount + '</div><div class="kpi-foot">Total Patients: ' + state.patients.length + '</div></div>' +
           '<div class="kpi-card" onclick="fuFilter=\'tomorrow\';switchTab(\'followups\')"><div class="kpi-label">24h Follow-up Alert</div><div class="kpi-val amber">' + fu24h.length + '</div><div class="kpi-foot">Today/Overdue: ' + fuDueToday.length + '</div></div>' +
           '<div class="kpi-card" onclick="switchTab(\'panchakarma\')"><div class="kpi-label">Active Panchakarma</div><div class="kpi-val">' + activePk.length + '</div><div class="kpi-foot">' + state.programs.length + ' Programs</div></div>' +
-          '<div class="kpi-card" onclick="billMonth=\'\';billFilter=\'pending\';switchTab(\'billing\')"><div class="kpi-label">Pending Dues</div><div class="kpi-val ' + (totalDues > 0 ? 'red' : 'green') + '">' + fmtRs(totalDues) + '</div><div class="kpi-foot">Low Stock: ' + lowMeds.length + '</div></div>' +
+          '<div class="kpi-card" onclick="billMonth=\'\';billFilter=\'pending\';switchTab(\'billing\')"><div class="kpi-label">Pending Dues</div><div class="kpi-val ' + (totalDues > 0 ? 'red' : 'green') + '">' + fmtRs(totalDues) + '</div><div class="kpi-foot">' + (pendingBillsCount > 0 ? (pendingBillsCount + ' Pending Bills') : 'All Clear ✓') + '</div></div>' +
+          '<div class="kpi-card" style="' + (lowMeds.length > 0 ? 'border-color:#fca5a5;background:#fffbfb' : '') + '" onclick="openLowStockModal(\'all\')"><div class="kpi-label">⚠️ Low Stock Alert</div><div class="kpi-val ' + (lowMeds.length > 0 ? 'red' : 'green') + '">' + lowMeds.length + '</div><div class="kpi-foot">' + (lowMeds.length > 0 ? ('Out: ' + outMedsCount + ' • Low: ' + runLowCount + ' • Tap to open') : 'All Stock OK ✓') + '</div></div>' +
         '</div>' +
 
         '<div class="grid-2">' +
@@ -1107,30 +1113,6 @@
                 '</div>';
               }).join('') || '<p class="section-sub">No active Panchakarma sessions.</p>') +
             '</div>' +
-          '</div>' +
-        '</div>' +
-
-        '<div class="card" style="margin-top:14px;border-color:' + (lowMeds.length ? '#fecaca' : 'var(--ivory-200)') + '">' +
-          '<div class="section-head">' +
-            '<div><div class="section-title">⚠️ Low Stock Medicine Alert (' + lowMeds.length + ')</div><div class="section-sub">Out of Stock: ' + lowMeds.filter(m => Number(m.stock || 0) <= 0).length + ' • Running Low (≤ Alert Limit): ' + lowMeds.filter(m => Number(m.stock || 0) > 0).length + '</div></div>' +
-            '<button type="button" class="btn btn-amber btn-sm" onclick="switchTab(\'pharmacy\')">Manage All Stock</button>' +
-          '</div>' +
-          '<div class="item-list">' +
-            (lowMeds.slice().sort((a, b) => Number(a.stock || 0) - Number(b.stock || 0)).slice(0, 12).map(m => {
-              const unit = getMedUnit(m);
-              const isOut = Number(m.stock || 0) <= 0;
-              return '<div class="item-row" style="padding:9px 12px">' +
-                '<div class="item-main">' +
-                  '<div class="item-title" style="font-size:13px">' + esc(m.name) + ' <span class="badge badge-red">' + (isOut ? 'Out of Stock (0)' : esc(fmtMedStock(m.stock, unit))) + '</span></div>' +
-                  '<div class="item-meta">Alert Limit: ' + esc(fmtMedStock(m.minStock != null ? m.minStock : 100, unit)) + '</div>' +
-                '</div>' +
-                '<div class="item-actions">' +
-                  '<button type="button" class="btn btn-soft btn-sm" onclick="restockMed(\'' + esc(m.id) + '\', 500)">+500 ' + esc(unit) + '</button>' +
-                  '<button type="button" class="btn btn-outline btn-sm" onclick="openMedModal(\'' + esc(m.id) + '\')">Edit</button>' +
-                '</div>' +
-              '</div>';
-            }).join('') || '<p class="section-sub">Sabhi medicines ka stock sufficient hai ✓</p>') +
-            (lowMeds.length > 12 ? '<div style="text-align:center;margin-top:6px"><button type="button" class="btn btn-outline btn-sm" onclick="switchTab(\'pharmacy\')">View All ' + lowMeds.length + ' Low Stock Medicines →</button></div>' : '') +
           '</div>' +
         '</div>';
     }
@@ -2000,7 +1982,12 @@
     function renderMedicinesListHtml() {
       const q = medSearch.trim().toLowerCase();
       const list = state.medicines
-        .filter(m => !q || String(m.name || '').toLowerCase().includes(q))
+        .filter(m => {
+          const matchQ = !q || String(m.name || '').toLowerCase().includes(q);
+          if (!matchQ) return false;
+          if (medStockFilter === 'low') return Number(m.stock || 0) <= Number(m.minStock || 100);
+          return true;
+        })
         .slice()
         .sort((a, b) =>
           String(a.name || '').trim().localeCompare(String(b.name || '').trim(), undefined, { sensitivity: 'base' })
@@ -2029,6 +2016,7 @@
     }
 
     function renderPharmacyTab() {
+      const lowCount = state.medicines.filter(m => Number(m.stock || 0) <= Number(m.minStock || 100)).length;
       return '' +
         '<div class="card">' +
           '<div class="section-head">' +
@@ -2038,6 +2026,10 @@
               '<button type="button" class="btn btn-amber" onclick="openDispenseModal()">+ Medicine Dispensing</button>' +
               '<button type="button" class="btn btn-primary" onclick="openMedModal()">+ Add Medicine</button>' +
             '</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">' +
+            '<button type="button" class="btn btn-sm ' + (medStockFilter === 'all' ? 'btn-primary' : 'btn-outline') + '" onclick="medStockFilter=\'all\';renderApp()">All Medicines (' + state.medicines.length + ')</button>' +
+            '<button type="button" class="btn btn-sm ' + (medStockFilter === 'low' ? 'btn-danger' : 'btn-outline') + '" onclick="medStockFilter=\'low\';renderApp()">⚠️ Low Stock Only (' + lowCount + ')</button>' +
           '</div>' +
           '<div style="margin-bottom:14px">' +
             '<input id="med-search-input" class="input" type="search" placeholder="Search medicine name..." value="' + esc(medSearch) + '" oninput="medSearch=this.value;updateMedicinesList()" />' +
@@ -2156,6 +2148,54 @@
       m.stock = Number(m.stock || 0) + qty;
       saveState(); renderApp();
       showToast('Added +' + qty + ' ' + unit + ' to ' + m.name + ' (Total: ' + fmtMedStock(m.stock, unit) + ')');
+    }
+
+    function restockFromLowModal(id, qty) {
+      restockMed(id, qty);
+      openLowStockModal(lowStockModalFilter);
+    }
+
+    function openLowStockModal(filterMode) {
+      if (filterMode) lowStockModalFilter = filterMode;
+      const allLow = state.medicines
+        .filter(m => Number(m.stock || 0) <= Number(m.minStock || 100))
+        .slice()
+        .sort((a, b) => {
+          const diff = Number(a.stock || 0) - Number(b.stock || 0);
+          if (diff !== 0) return diff;
+          return String(a.name || '').trim().localeCompare(String(b.name || '').trim(), undefined, { sensitivity: 'base' });
+        });
+      const outList = allLow.filter(m => Number(m.stock || 0) <= 0);
+      const runList = allLow.filter(m => Number(m.stock || 0) > 0);
+      const list = lowStockModalFilter === 'out' ? outList : (lowStockModalFilter === 'low' ? runList : allLow);
+
+      openModal('⚠️ Low Stock Medicines (' + allLow.length + ')', '' +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">' +
+          '<button type="button" class="btn btn-sm ' + (lowStockModalFilter === 'all' ? 'btn-danger' : 'btn-outline') + '" onclick="openLowStockModal(\'all\')">All Low (' + allLow.length + ')</button>' +
+          '<button type="button" class="btn btn-sm ' + (lowStockModalFilter === 'out' ? 'btn-danger' : 'btn-outline') + '" onclick="openLowStockModal(\'out\')">Out of Stock (' + outList.length + ')</button>' +
+          '<button type="button" class="btn btn-sm ' + (lowStockModalFilter === 'low' ? 'btn-amber' : 'btn-outline') + '" onclick="openLowStockModal(\'low\')">Running Low (' + runList.length + ')</button>' +
+        '</div>' +
+        '<div class="item-list">' +
+          (list.map(m => {
+            const unit = getMedUnit(m);
+            const isOut = Number(m.stock || 0) <= 0;
+            return '<div class="item-row" style="padding:9px 12px">' +
+              '<div class="item-main">' +
+                '<div class="item-title" style="font-size:13px">' + esc(m.name) + ' <span class="badge badge-red">' + (isOut ? 'Out of Stock (0)' : esc(fmtMedStock(m.stock, unit))) + '</span></div>' +
+                '<div class="item-meta">Alert Limit: ' + esc(fmtMedStock(m.minStock != null ? m.minStock : 100, unit)) + '</div>' +
+              '</div>' +
+              '<div class="item-actions">' +
+                '<button type="button" class="btn btn-soft btn-sm" onclick="restockFromLowModal(\'' + esc(m.id) + '\', 500)">+500 ' + esc(unit) + '</button>' +
+                '<button type="button" class="btn btn-outline btn-sm" onclick="openMedModal(\'' + esc(m.id) + '\')">Edit</button>' +
+              '</div>' +
+            '</div>';
+          }).join('') || '<p class="section-sub">Is category mein koi low stock medicine nahi hai ✓</p>') +
+        '</div>' +
+        '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px">' +
+          '<button type="button" class="btn btn-outline" onclick="closeModal()">Close</button>' +
+          '<button type="button" class="btn btn-primary" onclick="closeModal();medStockFilter=\'low\';switchTab(\'pharmacy\')">Open in Stock Tab →</button>' +
+        '</div>'
+      );
     }
 
     function deleteMed(id) {
