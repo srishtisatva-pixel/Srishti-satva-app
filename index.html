@@ -1623,11 +1623,49 @@
     }
 
     // =========================================================================
-    // 7. PANCHAKARMA (MANAGEMENT PROGRAMS, 4/7/8/16 SESSIONS & THERAPIES)
+    // 7. PANCHAKARMA (MANAGEMENT PROGRAMS, CASH/UPI & AUTO BILL SYNC)
     // =========================================================================
+    function syncMissingPkBills() {
+      let synced = 0;
+      state.panchakarma.forEach(pk => {
+        const totalFee = Math.max(Number(pk.totalFee || 0), Number(pk.paidFee || 0));
+        const paidFee = Math.max(0, Number(pk.paidFee || 0));
+        if (totalFee <= 0 && paidFee <= 0) return;
+        const hasBill = state.bills.some(b =>
+          b.pkId === pk.id ||
+          (b.patientId === pk.patientId && b.type === 'Panchakarma' && b.date === pk.startDate)
+        );
+        if (!hasBill) {
+          state.bills.unshift({
+            id: uid('b'),
+            pkId: pk.id,
+            invoiceNo: generateInvoiceNo(),
+            patientId: pk.patientId,
+            date: pk.startDate || todayISO(),
+            type: 'Panchakarma',
+            items: (pk.program || 'Custom Therapy') + ' — ' + (pk.therapy || '') + ' (' + Number(pk.totalDays || 7) + ' Sessions)',
+            total: totalFee,
+            paid: paidFee,
+            mode: pk.mode || (paidFee > 0 ? 'Cash' : 'Unpaid')
+          });
+          synced++;
+        }
+      });
+      if (synced > 0) {
+        saveState(); renderApp();
+        showToast(synced + ' Panchakarma bill(s) Total Collection mein sync ho gaye!');
+      } else {
+        showToast('Saare Panchakarma bills pehle se Total Collection mein synced hain ✓');
+      }
+    }
+
     function renderPanchakarmaTab() {
       const activeList = state.panchakarma.filter(p => Number(p.completedDays || 0) < Number(p.totalDays || 1));
       const compList = state.panchakarma.filter(p => Number(p.completedDays || 0) >= Number(p.totalDays || 1));
+      const pkBills = state.bills.filter(b => b.type === 'Panchakarma');
+      const pkCollected = pkBills.reduce((s, b) => s + Number(b.paid || 0), 0);
+      const pkCash = pkBills.filter(b => !isOnlineMode(b.mode)).reduce((s, b) => s + Number(b.paid || 0), 0);
+      const pkOnline = pkBills.filter(b => isOnlineMode(b.mode)).reduce((s, b) => s + Number(b.paid || 0), 0);
       const pkDues = state.panchakarma.reduce((s, p) => s + Math.max(0, Number(p.totalFee || 0) - Number(p.paidFee || 0)), 0);
 
       const list = state.panchakarma.filter(p => {
@@ -1639,8 +1677,8 @@
 
       return '' +
         '<div class="kpi-grid">' +
-          '<div class="kpi-card" onclick="pkFilter=\'active\';renderApp()"><div class="kpi-label">Active Patients</div><div class="kpi-val green">' + activeList.length + '</div></div>' +
-          '<div class="kpi-card" onclick="pkFilter=\'completed\';renderApp()"><div class="kpi-label">Completed</div><div class="kpi-val">' + compList.length + '</div></div>' +
+          '<div class="kpi-card" onclick="pkFilter=\'active\';renderApp()"><div class="kpi-label">Active Patients</div><div class="kpi-val green">' + activeList.length + '</div><div class="kpi-foot">Completed: ' + compList.length + '</div></div>' +
+          '<div class="kpi-card" onclick="switchTab(\'accounts\')"><div class="kpi-label">Panchakarma Collected</div><div class="kpi-val green">' + fmtRs(pkCollected) + '</div><div class="kpi-foot">💵 Cash: ' + fmtRs(pkCash) + ' • 📱 UPI/Online: ' + fmtRs(pkOnline) + '</div></div>' +
           '<div class="kpi-card"><div class="kpi-label">Panchakarma Dues</div><div class="kpi-val ' + (pkDues > 0 ? 'red' : 'green') + '">' + fmtRs(pkDues) + '</div></div>' +
           '<div class="kpi-card" onclick="openManageTherapiesModal()"><div class="kpi-label">Therapies List</div><div class="kpi-val amber">' + state.therapies.length + '</div><div class="kpi-foot">Tap to add/manage</div></div>' +
         '</div>' +
@@ -1649,6 +1687,7 @@
           '<div class="section-head">' +
             '<div><div class="section-title">🌿 Panchakarma Management Programs</div><div class="section-sub">Program par click karein — therapies aur 4 / 7 / 8 / 16 sessions dekhne ke liye</div></div>' +
             '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="syncMissingPkBills()">🔄 Sync to Total</button>' +
               '<button type="button" class="btn btn-outline btn-sm" onclick="openManageTherapiesModal()">+ Add / Manage Therapies</button>' +
               '<button type="button" class="btn btn-soft btn-sm" onclick="openManageProgramsModal()">+ Add / Manage Programs</button>' +
               '<button type="button" class="btn btn-orange btn-sm" onclick="openPkModal()">+ Schedule Patient</button>' +
@@ -1689,9 +1728,9 @@
               ).join(' | ');
               return '<div class="item-row">' +
                 '<div class="item-main">' +
-                  '<div class="item-title">' + esc(p.name) + ' <span class="badge ' + (done >= total ? 'badge-green' : 'badge-amber') + '">' + done + ' / ' + total + ' Sessions</span> ' + (due > 0 ? '<span class="badge badge-red">Due ' + fmtRs(due) + '</span>' : '<span class="badge badge-green">Paid</span>') + '</div>' +
+                  '<div class="item-title">' + esc(p.name) + ' <span class="badge ' + (done >= total ? 'badge-green' : 'badge-amber') + '">' + done + ' / ' + total + ' Sessions</span> ' + (due > 0 ? '<span class="badge badge-red">Due ' + fmtRs(due) + '</span>' : '<span class="badge badge-green">Paid</span>') + (pk.mode ? ' <span class="badge badge-amber">' + esc(pk.mode) + '</span>' : '') + '</div>' +
                   '<div class="item-meta"><strong>' + esc(pk.program || 'Custom Therapy') + '</strong> • Therapies: ' + esc(pk.therapy || '-') + '</div>' +
-                  '<div class="item-meta">📅 Start: ' + esc(fmtDate(pk.startDate)) + ' • 👨‍⚕️ ' + esc(pk.doctor || DOCTORS[0]) + (pk.therapist ? (' • Therapist: ' + esc(pk.therapist)) : '') + '</div>' +
+                  '<div class="item-meta">📅 Start: ' + esc(fmtDate(pk.startDate)) + ' • Total: <strong>' + fmtRs(pk.totalFee || 0) + '</strong> • Paid: <strong>' + fmtRs(pk.paidFee || 0) + '</strong> • 👨‍⚕️ ' + esc(pk.doctor || DOCTORS[0]) + (pk.therapist ? (' • Therapist: ' + esc(pk.therapist)) : '') + '</div>' +
                   (dispBills.length ? '<div style="margin-top:5px;padding:5px 8px;background:#fef9ec;border:1px solid #fde68a;border-radius:8px;font-size:11px;color:#92400e">💊 <strong>Dispensed (' + dispBills.length + '):</strong> ' + dispPreview + (dispBills.length > 2 ? ' ...' : '') + '</div>' : '') +
                   '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
                 '</div>' +
@@ -1740,6 +1779,7 @@
       const selProgName = pk ? (pk.program || '') : (preProg ? preProg.name : '');
       const selTherapies = pk ? (pk.therapy || '') : (preProg ? (preProg.therapies || []).join(', ') : (state.therapies[0] ? state.therapies[0].name : ''));
       const selDays = pk ? (pk.totalDays || 7) : (preSessions || (preProg ? preProg.defaultSessions : 7));
+      const selMode = pk ? (pk.mode || (Number(pk.paidFee || 0) > 0 ? 'Cash' : 'Unpaid')) : 'Cash';
 
       openModal(pk ? 'Edit Panchakarma Session' : 'Schedule Panchakarma Patient', '' +
         '<form onsubmit="savePk(event, \'' + esc(editId || '') + '\')" class="form-grid">' +
@@ -1774,10 +1814,13 @@
           '<div class="field"><label>Therapist Name</label><input id="pk-therapist" class="input" value="' + esc(pk ? pk.therapist : '') + '" placeholder="Therapist name" /></div>' +
           '<div class="field"><label>Total Package Fee (₹)</label><input id="pk-fee" class="input" type="number" min="0" value="' + esc(pk ? pk.totalFee : 0) + '" /></div>' +
           '<div class="field"><label>Paid Now (₹)</label><input id="pk-paid" class="input" type="number" min="0" value="' + esc(pk ? pk.paidFee : 0) + '" /></div>' +
+          '<div class="field col-span-2"><label>Payment Mode (Cash / UPI / Card)</label><select id="pk-mode" class="select">' +
+            ['Cash', 'UPI', 'Card', 'Unpaid'].map(md => '<option value="' + md + '" ' + (selMode === md ? 'selected' : '') + '>' + md + '</option>').join('') +
+          '</select></div>' +
           '<div class="field col-span-2"><label>Notes</label><input id="pk-notes" class="input" value="' + esc(pk ? pk.notes : '') + '" placeholder="Optional clinical notes..." /></div>' +
           '<div class="col-span-2" style="display:flex;justify-content:flex-end;gap:8px">' +
             '<button type="button" class="btn btn-outline" onclick="closeModal()">Cancel</button>' +
-            '<button type="submit" class="btn btn-orange">' + (pk ? 'Update Session' : 'Save & Schedule') + '</button>' +
+            '<button type="submit" class="btn btn-orange">' + (pk ? 'Update Session &amp; Bill' : 'Save &amp; Schedule') + '</button>' +
           '</div>' +
         '</form>'
       );
@@ -1825,8 +1868,10 @@
         }
       }
 
-      const totalFee = Number(document.getElementById('pk-fee').value || 0);
-      const paidFee = Math.min(totalFee, Math.max(0, Number(document.getElementById('pk-paid').value || 0)));
+      const mode = document.getElementById('pk-mode') ? document.getElementById('pk-mode').value : 'Cash';
+      let totalFee = Math.max(0, Number(document.getElementById('pk-fee').value || 0));
+      const paidFee = mode === 'Unpaid' ? 0 : Math.max(0, Number(document.getElementById('pk-paid').value || 0));
+      if (paidFee > totalFee) totalFee = paidFee;
 
       const data = {
         patientId: pid,
@@ -1838,29 +1883,63 @@
         therapist: document.getElementById('pk-therapist').value.trim(),
         totalFee: totalFee,
         paidFee: paidFee,
+        mode: paidFee > 0 ? (mode === 'Unpaid' ? 'Cash' : mode) : 'Unpaid',
         notes: document.getElementById('pk-notes').value.trim()
       };
 
+      const itemLabel = data.program + ' — ' + data.therapy + ' (' + totalDays + ' Sessions)';
+
       if (editId) {
         const ex = state.panchakarma.find(x => x.id === editId);
+        const oldDate = ex ? ex.startDate : data.startDate;
         if (ex) Object.assign(ex, data);
-        showToast('Panchakarma updated!');
-      } else {
-        state.panchakarma.unshift(Object.assign({ id: uid('pk'), completedDays: 0 }, data));
-        if (totalFee > 0) {
+
+        const linked = state.bills.find(b => b.pkId === editId) ||
+          state.bills.find(b => b.patientId === pid && b.type === 'Panchakarma' && b.date === oldDate);
+        if (linked) {
+          const otherPaid = state.bills
+            .filter(b => b.pkId === editId && b.id !== linked.id)
+            .reduce((s, b) => s + Number(b.paid || 0), 0);
+          linked.pkId = editId;
+          linked.patientId = pid;
+          linked.date = data.startDate;
+          linked.items = itemLabel;
+          linked.total = Math.max(0, totalFee - otherPaid);
+          linked.paid = Math.min(linked.total, Math.max(0, paidFee - otherPaid));
+          linked.mode = data.mode;
+        } else if (totalFee > 0 || paidFee > 0) {
           state.bills.unshift({
             id: uid('b'),
+            pkId: editId,
             invoiceNo: generateInvoiceNo(),
             patientId: pid,
             date: data.startDate,
             type: 'Panchakarma',
-            items: data.program + ' — ' + data.therapy + ' (' + totalDays + ' Sessions)',
+            items: itemLabel,
             total: totalFee,
             paid: paidFee,
-            mode: paidFee > 0 ? 'Cash' : 'Unpaid'
+            mode: data.mode
           });
         }
-        showToast('Panchakarma scheduled!');
+        showToast('Panchakarma & Total Collection updated!');
+      } else {
+        const newPkId = uid('pk');
+        state.panchakarma.unshift(Object.assign({ id: newPkId, completedDays: 0 }, data));
+        if (totalFee > 0 || paidFee > 0) {
+          state.bills.unshift({
+            id: uid('b'),
+            pkId: newPkId,
+            invoiceNo: generateInvoiceNo(),
+            patientId: pid,
+            date: data.startDate,
+            type: 'Panchakarma',
+            items: itemLabel,
+            total: totalFee,
+            paid: paidFee,
+            mode: data.mode
+          });
+        }
+        showToast('Panchakarma scheduled & added to Total Collection!');
       }
 
       saveState(); closeModal(); renderApp();
@@ -1877,23 +1956,66 @@
     function collectPkDue(id) {
       const pk = state.panchakarma.find(x => x.id === id);
       if (!pk) return;
+      const p = getPatient(pk.patientId);
       const due = Math.max(0, Number(pk.totalFee || 0) - Number(pk.paidFee || 0));
-      pk.paidFee = pk.totalFee;
-      if (due > 0) {
-        state.bills.unshift({
-          id: uid('b'),
-          invoiceNo: generateInvoiceNo(),
-          patientId: pk.patientId,
-          date: todayISO(),
-          type: 'Panchakarma',
-          items: 'Panchakarma Balance — ' + (pk.program || pk.therapy),
-          total: due,
-          paid: due,
-          mode: 'Cash'
-        });
+      if (due <= 0) return showToast('No pending due!');
+
+      openModal('Collect Panchakarma Due — ' + p.name, '' +
+        '<form onsubmit="saveCollectPkDue(event, \'' + esc(pk.id) + '\')" class="form-grid">' +
+          '<div class="field col-span-2"><div class="item-meta">Program: <strong>' + esc(pk.program || pk.therapy) + '</strong> • Pending Due: <strong style="color:var(--red-600)">' + fmtRs(due) + '</strong></div></div>' +
+          '<div class="field"><label>Amount Collected (₹) *</label><input id="pk-coll-amt" class="input" type="number" min="1" max="' + due + '" required value="' + due + '" /></div>' +
+          '<div class="field"><label>Payment Mode *</label><select id="pk-coll-mode" class="select"><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Card">Card</option></select></div>' +
+          '<div class="field col-span-2">' +
+            '<label>Payment Date *</label>' +
+            '<input id="pk-coll-date" class="input" type="date" required value="' + esc(todayISO()) + '" />' +
+            '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px">' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'pk-coll-date\').value=todayISO()">Today</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'pk-coll-date\').value=yesterdayISO()">Yesterday</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="col-span-2" style="display:flex;justify-content:flex-end;gap:8px">' +
+            '<button type="button" class="btn btn-outline" onclick="closeModal()">Cancel</button>' +
+            '<button type="submit" class="btn btn-amber">Collect &amp; Add to Total</button>' +
+          '</div>' +
+        '</form>'
+      );
+    }
+
+    function saveCollectPkDue(e, id) {
+      e.preventDefault();
+      const pk = state.panchakarma.find(x => x.id === id);
+      if (!pk) return;
+      const due = Math.max(0, Number(pk.totalFee || 0) - Number(pk.paidFee || 0));
+      const amt = Math.min(due, Math.max(0, Number(document.getElementById('pk-coll-amt').value || 0)));
+      const mode = document.getElementById('pk-coll-mode').value || 'Cash';
+      const payDate = document.getElementById('pk-coll-date').value || todayISO();
+      if (amt <= 0) return showToast('Valid amount daalein', 'error');
+
+      pk.paidFee = Number(pk.paidFee || 0) + amt;
+      pk.mode = mode;
+
+      // Purane unpaid bill ka pending balance kam karein taaki double-due na bane
+      const origBill = state.bills.find(b => b.pkId === pk.id && (Number(b.total || 0) - Number(b.paid || 0)) > 0) ||
+        state.bills.find(b => b.patientId === pk.patientId && b.type === 'Panchakarma' && (Number(b.total || 0) - Number(b.paid || 0)) > 0);
+      if (origBill) {
+        origBill.total = Math.max(Number(origBill.paid || 0), Number(origBill.total || 0) - amt);
       }
-      saveState(); renderApp();
-      showToast('Panchakarma due collected!');
+
+      state.bills.unshift({
+        id: uid('b'),
+        pkId: pk.id,
+        invoiceNo: generateInvoiceNo(),
+        patientId: pk.patientId,
+        date: payDate,
+        type: 'Panchakarma',
+        items: 'Panchakarma Payment — ' + (pk.program || pk.therapy),
+        total: amt,
+        paid: amt,
+        mode: mode
+      });
+
+      saveState(); closeModal(); renderApp();
+      showToast(fmtRs(amt) + ' (' + mode + ') Total Collection mein add ho gaya!');
     }
 
     function deletePk(id) {
