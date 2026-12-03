@@ -1623,27 +1623,40 @@
     }
 
     // =========================================================================
-    // 7. PANCHAKARMA (MANAGEMENT PROGRAMS, CASH/UPI & AUTO BILL SYNC)
+    // 7. PANCHAKARMA (MANAGEMENT PROGRAMS, CASH/UPI & TODAY COLLECTION DATE)
     // =========================================================================
     function syncMissingPkBills() {
       let synced = 0;
+      let fixedDates = 0;
+      const today = todayISO();
       state.panchakarma.forEach(pk => {
         const totalFee = Math.max(Number(pk.totalFee || 0), Number(pk.paidFee || 0));
         const paidFee = Math.max(0, Number(pk.paidFee || 0));
         if (totalFee <= 0 && paidFee <= 0) return;
-        const hasBill = state.bills.some(b =>
+
+        const linkedBill = state.bills.find(b =>
           b.pkId === pk.id ||
-          (b.patientId === pk.patientId && b.type === 'Panchakarma' && b.date === pk.startDate)
+          (b.patientId === pk.patientId && b.type === 'Panchakarma' && (b.date === pk.paymentDate || b.date === pk.startDate))
         );
-        if (!hasBill) {
+
+        if (linkedBill) {
+          // Agar purana bill future start date (jaise 11 tarikh) par chala gaya tha, toh use aaj ki date par layein
+          if (!pk.paymentDate && linkedBill.date > today) {
+            pk.paymentDate = today;
+            linkedBill.date = today;
+            fixedDates++;
+          }
+        } else {
+          const payDate = pk.paymentDate || today;
+          pk.paymentDate = payDate;
           state.bills.unshift({
             id: uid('b'),
             pkId: pk.id,
             invoiceNo: generateInvoiceNo(),
             patientId: pk.patientId,
-            date: pk.startDate || todayISO(),
+            date: payDate,
             type: 'Panchakarma',
-            items: (pk.program || 'Custom Therapy') + ' — ' + (pk.therapy || '') + ' (' + Number(pk.totalDays || 7) + ' Sessions)',
+            items: (pk.program || 'Custom Therapy') + ' — ' + (pk.therapy || '') + ' (' + Number(pk.totalDays || 7) + ' Sessions, Start: ' + fmtDate(pk.startDate || payDate) + ')',
             total: totalFee,
             paid: paidFee,
             mode: pk.mode || (paidFee > 0 ? 'Cash' : 'Unpaid')
@@ -1651,11 +1664,11 @@
           synced++;
         }
       });
-      if (synced > 0) {
+      if (synced > 0 || fixedDates > 0) {
         saveState(); renderApp();
-        showToast(synced + ' Panchakarma bill(s) Total Collection mein sync ho gaye!');
+        showToast((synced + fixedDates) + ' Panchakarma entry aaj ke Total Collection mein update ho gayi!');
       } else {
-        showToast('Saare Panchakarma bills pehle se Total Collection mein synced hain ✓');
+        showToast('Saare Panchakarma bills pehle se sahi date par synced hain ✓');
       }
     }
 
@@ -1730,7 +1743,7 @@
                 '<div class="item-main">' +
                   '<div class="item-title">' + esc(p.name) + ' <span class="badge ' + (done >= total ? 'badge-green' : 'badge-amber') + '">' + done + ' / ' + total + ' Sessions</span> ' + (due > 0 ? '<span class="badge badge-red">Due ' + fmtRs(due) + '</span>' : '<span class="badge badge-green">Paid</span>') + (pk.mode ? ' <span class="badge badge-amber">' + esc(pk.mode) + '</span>' : '') + '</div>' +
                   '<div class="item-meta"><strong>' + esc(pk.program || 'Custom Therapy') + '</strong> • Therapies: ' + esc(pk.therapy || '-') + '</div>' +
-                  '<div class="item-meta">📅 Start: ' + esc(fmtDate(pk.startDate)) + ' • Total: <strong>' + fmtRs(pk.totalFee || 0) + '</strong> • Paid: <strong>' + fmtRs(pk.paidFee || 0) + '</strong> • 👨‍⚕️ ' + esc(pk.doctor || DOCTORS[0]) + (pk.therapist ? (' • Therapist: ' + esc(pk.therapist)) : '') + '</div>' +
+                  '<div class="item-meta">📅 Therapy Start: ' + esc(fmtDate(pk.startDate)) + (pk.paymentDate ? (' • 💰 Paid Date: <strong>' + esc(fmtDate(pk.paymentDate)) + '</strong>') : '') + ' • Total: <strong>' + fmtRs(pk.totalFee || 0) + '</strong> • Paid: <strong>' + fmtRs(pk.paidFee || 0) + '</strong> • 👨‍⚕️ ' + esc(pk.doctor || DOCTORS[0]) + (pk.therapist ? (' • Therapist: ' + esc(pk.therapist)) : '') + '</div>' +
                   (dispBills.length ? '<div style="margin-top:5px;padding:5px 8px;background:#fef9ec;border:1px solid #fde68a;border-radius:8px;font-size:11px;color:#92400e">💊 <strong>Dispensed (' + dispBills.length + '):</strong> ' + dispPreview + (dispBills.length > 2 ? ' ...' : '') + '</div>' : '') +
                   '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
                 '</div>' +
@@ -1780,6 +1793,11 @@
       const selTherapies = pk ? (pk.therapy || '') : (preProg ? (preProg.therapies || []).join(', ') : (state.therapies[0] ? state.therapies[0].name : ''));
       const selDays = pk ? (pk.totalDays || 7) : (preSessions || (preProg ? preProg.defaultSessions : 7));
       const selMode = pk ? (pk.mode || (Number(pk.paidFee || 0) > 0 ? 'Cash' : 'Unpaid')) : 'Cash';
+      const linkedBill = pk ? (
+        state.bills.find(b => b.pkId === pk.id) ||
+        state.bills.find(b => b.patientId === pk.patientId && b.type === 'Panchakarma' && (b.date === pk.paymentDate || b.date === pk.startDate))
+      ) : null;
+      const selPayDate = pk ? (pk.paymentDate || (linkedBill && linkedBill.date <= todayISO() ? linkedBill.date : todayISO())) : todayISO();
 
       openModal(pk ? 'Edit Panchakarma Session' : 'Schedule Panchakarma Patient', '' +
         '<form onsubmit="savePk(event, \'' + esc(editId || '') + '\')" class="form-grid">' +
@@ -1809,14 +1827,22 @@
               [4, 7, 8, 16].map(n => '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'pk-days\').value=' + n + '">' + n + ' Days</button>').join('') +
             '</div>' +
           '</div>' +
-          '<div class="field"><label>Start Date</label><input id="pk-start" class="input" type="date" value="' + esc(pk ? pk.startDate : todayISO()) + '" /></div>' +
+          '<div class="field"><label>Therapy Start Date</label><input id="pk-start" class="input" type="date" value="' + esc(pk ? pk.startDate : todayISO()) + '" /></div>' +
           '<div class="field"><label>Doctor</label><select id="pk-doc" class="select">' + doctorOptionsHtml(pk ? pk.doctor : DOCTORS[0]) + '</select></div>' +
           '<div class="field"><label>Therapist Name</label><input id="pk-therapist" class="input" value="' + esc(pk ? pk.therapist : '') + '" placeholder="Therapist name" /></div>' +
           '<div class="field"><label>Total Package Fee (₹)</label><input id="pk-fee" class="input" type="number" min="0" value="' + esc(pk ? pk.totalFee : 0) + '" /></div>' +
           '<div class="field"><label>Paid Now (₹)</label><input id="pk-paid" class="input" type="number" min="0" value="' + esc(pk ? pk.paidFee : 0) + '" /></div>' +
-          '<div class="field col-span-2"><label>Payment Mode (Cash / UPI / Card)</label><select id="pk-mode" class="select">' +
+          '<div class="field"><label>Payment Mode (Cash / UPI / Card)</label><select id="pk-mode" class="select">' +
             ['Cash', 'UPI', 'Card', 'Unpaid'].map(md => '<option value="' + md + '" ' + (selMode === md ? 'selected' : '') + '>' + md + '</option>').join('') +
           '</select></div>' +
+          '<div class="field">' +
+            '<label>Payment Date (Collection Date) *</label>' +
+            '<input id="pk-pay-date" class="input" type="date" required value="' + esc(selPayDate) + '" />' +
+            '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px">' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'pk-pay-date\').value=todayISO()">Today</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'pk-pay-date\').value=yesterdayISO()">Yesterday</button>' +
+            '</div>' +
+          '</div>' +
           '<div class="field col-span-2"><label>Notes</label><input id="pk-notes" class="input" value="' + esc(pk ? pk.notes : '') + '" placeholder="Optional clinical notes..." /></div>' +
           '<div class="col-span-2" style="display:flex;justify-content:flex-end;gap:8px">' +
             '<button type="button" class="btn btn-outline" onclick="closeModal()">Cancel</button>' +
@@ -1869,6 +1895,7 @@
       }
 
       const mode = document.getElementById('pk-mode') ? document.getElementById('pk-mode').value : 'Cash';
+      const paymentDate = (document.getElementById('pk-pay-date') ? document.getElementById('pk-pay-date').value : '') || todayISO();
       let totalFee = Math.max(0, Number(document.getElementById('pk-fee').value || 0));
       const paidFee = mode === 'Unpaid' ? 0 : Math.max(0, Number(document.getElementById('pk-paid').value || 0));
       if (paidFee > totalFee) totalFee = paidFee;
@@ -1878,6 +1905,7 @@
         program: progName || 'Custom Therapy',
         therapy: therapyVal,
         startDate: document.getElementById('pk-start').value || todayISO(),
+        paymentDate: paymentDate,
         totalDays: totalDays,
         doctor: document.getElementById('pk-doc').value || DOCTORS[0],
         therapist: document.getElementById('pk-therapist').value.trim(),
@@ -1887,22 +1915,23 @@
         notes: document.getElementById('pk-notes').value.trim()
       };
 
-      const itemLabel = data.program + ' — ' + data.therapy + ' (' + totalDays + ' Sessions)';
+      const itemLabel = data.program + ' — ' + data.therapy + ' (' + totalDays + ' Sessions, Start: ' + fmtDate(data.startDate) + ')';
 
       if (editId) {
         const ex = state.panchakarma.find(x => x.id === editId);
-        const oldDate = ex ? ex.startDate : data.startDate;
+        const oldStartDate = ex ? ex.startDate : data.startDate;
+        const oldPayDate = ex ? (ex.paymentDate || ex.startDate) : data.paymentDate;
         if (ex) Object.assign(ex, data);
 
         const linked = state.bills.find(b => b.pkId === editId) ||
-          state.bills.find(b => b.patientId === pid && b.type === 'Panchakarma' && b.date === oldDate);
+          state.bills.find(b => b.patientId === pid && b.type === 'Panchakarma' && (b.date === oldPayDate || b.date === oldStartDate));
         if (linked) {
           const otherPaid = state.bills
             .filter(b => b.pkId === editId && b.id !== linked.id)
             .reduce((s, b) => s + Number(b.paid || 0), 0);
           linked.pkId = editId;
           linked.patientId = pid;
-          linked.date = data.startDate;
+          linked.date = data.paymentDate;
           linked.items = itemLabel;
           linked.total = Math.max(0, totalFee - otherPaid);
           linked.paid = Math.min(linked.total, Math.max(0, paidFee - otherPaid));
@@ -1913,7 +1942,7 @@
             pkId: editId,
             invoiceNo: generateInvoiceNo(),
             patientId: pid,
-            date: data.startDate,
+            date: data.paymentDate,
             type: 'Panchakarma',
             items: itemLabel,
             total: totalFee,
@@ -1921,7 +1950,7 @@
             mode: data.mode
           });
         }
-        showToast('Panchakarma & Total Collection updated!');
+        showToast('Panchakarma & ' + fmtDate(data.paymentDate) + ' Collection updated!');
       } else {
         const newPkId = uid('pk');
         state.panchakarma.unshift(Object.assign({ id: newPkId, completedDays: 0 }, data));
@@ -1931,7 +1960,7 @@
             pkId: newPkId,
             invoiceNo: generateInvoiceNo(),
             patientId: pid,
-            date: data.startDate,
+            date: data.paymentDate,
             type: 'Panchakarma',
             items: itemLabel,
             total: totalFee,
@@ -1939,7 +1968,7 @@
             mode: data.mode
           });
         }
-        showToast('Panchakarma scheduled & added to Total Collection!');
+        showToast('Panchakarma scheduled & ' + fmtDate(data.paymentDate) + ' Collection mein add ho gaya!');
       }
 
       saveState(); closeModal(); renderApp();
