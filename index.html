@@ -872,6 +872,131 @@
       return m === 'upi' || m === 'card' || m === 'online';
     }
 
+    function isSplitMode(mode) {
+      return String(mode || '').toLowerCase() === 'cash + upi';
+    }
+
+    function getBillCashPaid(b) {
+      const paid = Math.max(0, Number(b && b.paid || 0));
+      if (paid <= 0) return 0;
+      if (b && b.cashPaid != null && b.onlinePaid != null) {
+        return Math.max(0, Number(b.cashPaid || 0));
+      }
+      return isOnlineMode(b && b.mode) ? 0 : paid;
+    }
+
+    function getBillOnlinePaid(b) {
+      const paid = Math.max(0, Number(b && b.paid || 0));
+      if (paid <= 0) return 0;
+      if (b && b.cashPaid != null && b.onlinePaid != null) {
+        return Math.max(0, Number(b.onlinePaid || 0));
+      }
+      return isOnlineMode(b && b.mode) ? paid : 0;
+    }
+
+    function formatBillModeDisplay(b) {
+      const c = getBillCashPaid(b);
+      const o = getBillOnlinePaid(b);
+      if (c > 0 && o > 0) {
+        return 'Cash ' + fmtRs(c) + ' + UPI ' + fmtRs(o);
+      }
+      return (b && b.mode) || 'Cash';
+    }
+
+    function computePaymentSplit(mode, paidAmount, cashInputVal, onlineInputVal) {
+      const paid = Math.max(0, Number(paidAmount || 0));
+      if (paid <= 0 && !isSplitMode(mode)) {
+        return { mode: 'Unpaid', paid: 0, cashPaid: 0, onlinePaid: 0 };
+      }
+      if (mode === 'Unpaid') {
+        return { mode: 'Unpaid', paid: 0, cashPaid: 0, onlinePaid: 0 };
+      }
+      if (isSplitMode(mode)) {
+        const c = Math.max(0, Number(cashInputVal || 0));
+        const o = Math.max(0, Number(onlineInputVal || 0));
+        const sum = c + o;
+        if (sum > 0) {
+          if (c > 0 && o === 0) return { mode: 'Cash', paid: c, cashPaid: c, onlinePaid: 0 };
+          if (o > 0 && c === 0) return { mode: 'UPI', paid: o, cashPaid: 0, onlinePaid: o };
+          return { mode: 'Cash + UPI', paid: sum, cashPaid: c, onlinePaid: o };
+        }
+        if (paid > 0) return { mode: 'Cash', paid: paid, cashPaid: paid, onlinePaid: 0 };
+        return { mode: 'Unpaid', paid: 0, cashPaid: 0, onlinePaid: 0 };
+      }
+      if (isOnlineMode(mode)) {
+        return { mode: mode, paid: paid, cashPaid: 0, onlinePaid: paid };
+      }
+      return { mode: mode || 'Cash', paid: paid, cashPaid: paid, onlinePaid: 0 };
+    }
+
+    function renderSplitPayBoxHtml(prefix, isSplit, cashVal, onlineVal, totalId, paidId) {
+      const targetRef = Math.max(0, Number(cashVal || 0) + Number(onlineVal || 0));
+      return '<div id="' + esc(prefix) + '-split-box" data-target-paid="' + targetRef + '" class="col-span-2 form-grid" style="' + (isSplit ? '' : 'display:none;') + 'background:#f0fdf4;padding:10px 12px;border-radius:10px;border:1px solid #86efac">' +
+        '<div class="field">' +
+          '<label>💵 Cash Paid (₹)</label>' +
+          '<input id="' + esc(prefix) + '-cash-amt" class="input" type="number" min="0" value="' + esc(Number(cashVal || 0)) + '" oninput="onSplitAmountInput('' + esc(prefix) + '', 'cash', '' + esc(totalId || '') + '', '' + esc(paidId || '') + '')" />' +
+        '</div>' +
+        '<div class="field">' +
+          '<label>📱 UPI / Online Paid (₹)</label>' +
+          '<input id="' + esc(prefix) + '-online-amt" class="input" type="number" min="0" value="' + esc(Number(onlineVal || 0)) + '" oninput="onSplitAmountInput('' + esc(prefix) + '', 'online', '' + esc(totalId || '') + '', '' + esc(paidId || '') + '')" />' +
+        '</div>' +
+        '<div class="col-span-2" style="font-size:11px;color:#166534">💡 Cash amount daalte hi baaki UPI amount apne aap bhar jayega (aap dono ko alag-alag bhi edit kar sakte hain).</div>' +
+      '</div>';
+    }
+
+    function onPaymentModeChange(prefix, totalId, paidId) {
+      const modeEl = document.getElementById(prefix + '-mode');
+      const box = document.getElementById(prefix + '-split-box');
+      if (!modeEl || !box) return;
+      const isSplit = isSplitMode(modeEl.value);
+      box.style.display = isSplit ? '' : 'none';
+      if (isSplit) {
+        const cashEl = document.getElementById(prefix + '-cash-amt');
+        const onlineEl = document.getElementById(prefix + '-online-amt');
+        const paidEl = paidId ? document.getElementById(paidId) : null;
+        const totalEl = totalId ? document.getElementById(totalId) : null;
+        const refAmt = paidEl ? Number(paidEl.value || 0) : (totalEl ? Number(totalEl.value || 0) : 0);
+        box.dataset.targetPaid = String(refAmt);
+        if (cashEl && onlineEl && Number(cashEl.value || 0) === 0 && Number(onlineEl.value || 0) === 0 && refAmt > 0) {
+          cashEl.dataset.manual = '';
+          onlineEl.dataset.manual = '';
+          cashEl.focus();
+        }
+      }
+    }
+
+    function onSplitAmountInput(prefix, side, totalId, paidId) {
+      const box = document.getElementById(prefix + '-split-box');
+      const cashEl = document.getElementById(prefix + '-cash-amt');
+      const onlineEl = document.getElementById(prefix + '-online-amt');
+      if (!box || !cashEl || !onlineEl) return;
+      const paidEl = paidId ? document.getElementById(paidId) : null;
+      const totalEl = totalId ? document.getElementById(totalId) : null;
+      let target = Number(box.dataset.targetPaid || 0);
+      if (target <= 0 && totalEl) target = Number(totalEl.value || 0);
+
+      if (side === 'cash') {
+        cashEl.dataset.manual = '1';
+        const c = Math.max(0, Number(cashEl.value || 0));
+        if (target > 0 && c <= target && !onlineEl.dataset.manual) {
+          onlineEl.value = String(target - c);
+        }
+      } else {
+        onlineEl.dataset.manual = '1';
+        const o = Math.max(0, Number(onlineEl.value || 0));
+        const c = Math.max(0, Number(cashEl.value || 0));
+        if (c === 0 && target > 0 && o <= target && !cashEl.dataset.manual) {
+          cashEl.value = String(target - o);
+        }
+      }
+
+      const finalC = Math.max(0, Number(cashEl.value || 0));
+      const finalO = Math.max(0, Number(onlineEl.value || 0));
+      if (paidEl) {
+        paidEl.value = String(finalC + finalO);
+      }
+    }
+
     function yesterdayISO() {
       const d = new Date();
       d.setDate(d.getDate() - 1);
@@ -1047,8 +1172,8 @@
       const tmr = tomorrowISO();
       const todayBills = state.bills.filter(b => b.date === today);
       const todayColl = todayBills.reduce((s, b) => s + Number(b.paid || 0), 0);
-      const todayCash = todayBills.filter(b => !isOnlineMode(b.mode)).reduce((s, b) => s + Number(b.paid || 0), 0);
-      const todayOnline = todayBills.filter(b => isOnlineMode(b.mode)).reduce((s, b) => s + Number(b.paid || 0), 0);
+      const todayCash = todayBills.reduce((s, b) => s + getBillCashPaid(b), 0);
+      const todayOnline = todayBills.reduce((s, b) => s + getBillOnlinePaid(b), 0);
       const todayOpdCount = state.visits.filter(v => v.date === today).length;
       const todayDailySummary = getDailyPatientsSummary(today);
       const todayUniquePatCount = todayDailySummary.patients.length;
@@ -1217,9 +1342,9 @@
         entry.dayTotal += tot;
         entry.dayPaid += pd;
         if (pd > 0) {
-          if (isOnlineMode(b.mode)) entry.dayOnlinePaid += pd;
-          else entry.dayCashPaid += pd;
-          const mLabel = b.mode || 'Cash';
+          entry.dayCashPaid += getBillCashPaid(b);
+          entry.dayOnlinePaid += getBillOnlinePaid(b);
+          const mLabel = formatBillModeDisplay(b);
           if (entry.modes.indexOf(mLabel) === -1) entry.modes.push(mLabel);
         }
         if (b.type === 'Dispensing') entry.dispensingBills.push(b);
@@ -1274,7 +1399,7 @@
         detailsHtml.push(
           '<div style="margin-top:5px;padding:6px 9px;background:#fef9ec;border:1px solid #fde68a;border-radius:8px;font-size:12px;color:#78350f">' +
             '💊 <strong>Dawai / Medicine Taken:</strong> ' + esc(medsText) +
-            ' • <strong>Bill:</strong> ' + fmtRs(b.total) + ' | <strong>Paid:</strong> ' + fmtRs(b.paid) + ' (' + esc(b.mode || 'Cash') + ')' +
+            ' • <strong>Bill:</strong> ' + fmtRs(b.total) + ' | <strong>Paid:</strong> ' + fmtRs(b.paid) + ' (' + esc(formatBillModeDisplay(b)) + ')' +
           '</div>'
         );
       });
@@ -1304,7 +1429,7 @@
         detailsHtml.push(
           '<div style="margin-top:5px;padding:6px 9px;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;font-size:12px;color:#9a3412">' +
             '🌿 <strong>Panchakarma Payment:</strong> ' + esc(b.items || 'Panchakarma') +
-            ' • <strong>Paid:</strong> ' + fmtRs(b.paid) + ' (' + esc(b.mode || 'Cash') + ')' +
+            ' • <strong>Paid:</strong> ' + fmtRs(b.paid) + ' (' + esc(formatBillModeDisplay(b)) + ')' +
           '</div>'
         );
       });
@@ -1313,7 +1438,7 @@
         detailsHtml.push(
           '<div style="margin-top:5px;font-size:12px;color:var(--forest-800)">' +
             '💰 <strong>' + esc(b.type || 'Payment') + ':</strong> ' + esc(getPublicBillLabel(b)) +
-            ' • <strong>Paid:</strong> ' + fmtRs(b.paid) + ' (' + esc(b.mode || 'Cash') + ')' +
+            ' • <strong>Paid:</strong> ' + fmtRs(b.paid) + ' (' + esc(formatBillModeDisplay(b)) + ')' +
           '</div>'
         );
       });
@@ -1523,8 +1648,9 @@
           '<div class="field"><label>OPD Date</label><input id="opd-date" class="input" type="date" value="' + esc(todayISO()) + '" /></div>' +
           '<div class="field col-span-2"><label>Chief Complaints</label><input id="opd-comp" class="input" placeholder="e.g. Acidity, joint pain, fatigue..." /></div>' +
           '<div class="field col-span-2"><label>Ayurvedic Diagnosis</label><input id="opd-diag" class="input" placeholder="e.g. Amlapitta, Sandhivata..." /></div>' +
-          '<div class="field"><label>Consultation Fee (₹)</label><input id="opd-fee" class="input" type="number" min="0" value="300" /></div>' +
-          '<div class="field"><label>Payment Mode</label><select id="opd-mode" class="select"><option>Cash</option><option>UPI</option><option>Card</option><option>Unpaid</option></select></div>' +
+          '<div class="field"><label>Consultation Fee (₹)</label><input id="opd-fee" class="input" type="number" min="0" value="300" oninput="var b=document.getElementById(\'opd-split-box\');if(b)b.dataset.targetPaid=this.value;" /></div>' +
+          '<div class="field"><label>Payment Mode</label><select id="opd-mode" class="select" onchange="onPaymentModeChange(\'opd\', \'opd-fee\', \'\')"><option>Cash</option><option>UPI</option><option>Cash + UPI</option><option>Card</option><option>Unpaid</option></select></div>' +
+          renderSplitPayBoxHtml('opd', false, 0, 0, 'opd-fee', '') +
           '<div class="field col-span-2"><label>Next Follow-up Date (Auto adds 24h Reminder)</label><input id="opd-fu" class="input" type="date" value="' + esc(tomorrowISO()) + '" /></div>' +
           '<div class="col-span-2" style="display:flex;justify-content:flex-end;gap:8px">' +
             '<button type="button" class="btn btn-outline" onclick="closeModal()">Cancel</button>' +
@@ -1580,6 +1706,15 @@
       });
 
       if (fee > 0) {
+        const sp = computePaymentSplit(
+          mode,
+          fee,
+          document.getElementById('opd-cash-amt') ? document.getElementById('opd-cash-amt').value : 0,
+          document.getElementById('opd-online-amt') ? document.getElementById('opd-online-amt').value : 0
+        );
+        const actualPaid = Math.min(fee, sp.paid);
+        const actualCash = Math.min(actualPaid, sp.cashPaid);
+        const actualOnline = Math.max(0, actualPaid - actualCash);
         state.bills.unshift({
           id: uid('b'),
           invoiceNo: generateInvoiceNo(),
@@ -1588,8 +1723,10 @@
           type: 'OPD',
           items: 'OPD Consultation (' + doctor + ')',
           total: fee,
-          paid: mode === 'Unpaid' ? 0 : fee,
-          mode: mode
+          paid: actualPaid,
+          cashPaid: actualCash,
+          onlinePaid: actualOnline,
+          mode: actualPaid <= 0 ? 'Unpaid' : sp.mode
         });
       }
 
@@ -1610,8 +1747,7 @@
     }
 
     function markBillPaidFromProfile(billId, patientId) {
-      markBillPaid(billId);
-      openPatientProfile(patientId);
+      markBillPaid(billId, patientId);
     }
 
     function openPatientProfile(patientId) {
@@ -1911,8 +2047,8 @@
       const compList = state.panchakarma.filter(p => Number(p.completedDays || 0) >= Number(p.totalDays || 1));
       const pkBills = state.bills.filter(b => b.type === 'Panchakarma');
       const pkCollected = pkBills.reduce((s, b) => s + Number(b.paid || 0), 0);
-      const pkCash = pkBills.filter(b => !isOnlineMode(b.mode)).reduce((s, b) => s + Number(b.paid || 0), 0);
-      const pkOnline = pkBills.filter(b => isOnlineMode(b.mode)).reduce((s, b) => s + Number(b.paid || 0), 0);
+      const pkCash = pkBills.reduce((s, b) => s + getBillCashPaid(b), 0);
+      const pkOnline = pkBills.reduce((s, b) => s + getBillOnlinePaid(b), 0);
       const pkDues = state.panchakarma.reduce((s, p) => s + Math.max(0, Number(p.totalFee || 0) - Number(p.paidFee || 0)), 0);
 
       const list = state.panchakarma.filter(p => {
@@ -1975,7 +2111,7 @@
               ).join(' | ');
               return '<div class="item-row">' +
                 '<div class="item-main">' +
-                  '<div class="item-title">' + esc(p.name) + ' <span class="badge ' + (done >= total ? 'badge-green' : 'badge-amber') + '">' + done + ' / ' + total + ' Sessions</span> ' + (due > 0 ? '<span class="badge badge-red">Due ' + fmtRs(due) + '</span>' : '<span class="badge badge-green">Paid</span>') + (pk.mode ? ' <span class="badge badge-amber">' + esc(pk.mode) + '</span>' : '') + '</div>' +
+                  '<div class="item-title">' + esc(p.name) + ' <span class="badge ' + (done >= total ? 'badge-green' : 'badge-amber') + '">' + done + ' / ' + total + ' Sessions</span> ' + (due > 0 ? '<span class="badge badge-red">Due ' + fmtRs(due) + '</span>' : '<span class="badge badge-green">Paid</span>') + (pk.mode ? ' <span class="badge badge-amber">' + esc(formatBillModeDisplay({ paid: pk.paidFee, mode: pk.mode, cashPaid: pk.cashPaid, onlinePaid: pk.onlinePaid })) + '</span>' : '') + '</div>' +
                   '<div class="item-meta"><strong>' + esc(pk.program || 'Custom Therapy') + '</strong> • Therapies: ' + esc(pk.therapy || '-') + '</div>' +
                   '<div class="item-meta">📅 Therapy Start: ' + esc(fmtDate(pk.startDate)) + (pk.paymentDate ? (' • 💰 Paid Date: <strong>' + esc(fmtDate(pk.paymentDate)) + '</strong>') : '') + ' • Total: <strong>' + fmtRs(pk.totalFee || 0) + '</strong> • Paid: <strong>' + fmtRs(pk.paidFee || 0) + '</strong> • 👨‍⚕️ ' + esc(pk.doctor || DOCTORS[0]) + (pk.therapist ? (' • Therapist: ' + esc(pk.therapist)) : '') + '</div>' +
                   (dispBills.length ? '<div style="margin-top:5px;padding:5px 8px;background:#fef9ec;border:1px solid #fde68a;border-radius:8px;font-size:11px;color:#92400e">💊 <strong>Dispensed (' + dispBills.length + '):</strong> ' + dispPreview + (dispBills.length > 2 ? ' ...' : '') + '</div>' : '') +
@@ -2069,10 +2205,18 @@
           '<div class="field"><label>Doctor</label><select id="pk-doc" class="select">' + doctorOptionsHtml(pk ? pk.doctor : DOCTORS[0]) + '</select></div>' +
           '<div class="field"><label>Therapist Name</label><input id="pk-therapist" class="input" value="' + esc(pk ? pk.therapist : '') + '" placeholder="Therapist name" /></div>' +
           '<div class="field"><label>Total Package Fee (₹)</label><input id="pk-fee" class="input" type="number" min="0" value="' + esc(pk ? pk.totalFee : 0) + '" /></div>' +
-          '<div class="field"><label>Paid Now (₹)</label><input id="pk-paid" class="input" type="number" min="0" value="' + esc(pk ? pk.paidFee : 0) + '" /></div>' +
-          '<div class="field"><label>Payment Mode (Cash / UPI / Card)</label><select id="pk-mode" class="select">' +
-            ['Cash', 'UPI', 'Card', 'Unpaid'].map(md => '<option value="' + md + '" ' + (selMode === md ? 'selected' : '') + '>' + md + '</option>').join('') +
+          '<div class="field"><label>Paid Now (₹)</label><input id="pk-paid" class="input" type="number" min="0" value="' + esc(pk ? pk.paidFee : 0) + '" oninput="var b=document.getElementById(\'pk-split-box\');if(b)b.dataset.targetPaid=this.value;" /></div>' +
+          '<div class="field"><label>Payment Mode (Cash / UPI / Card)</label><select id="pk-mode" class="select" onchange="onPaymentModeChange(\'pk\', \'pk-fee\', \'pk-paid\')">' +
+            ['Cash', 'UPI', 'Cash + UPI', 'Card', 'Unpaid'].map(md => '<option value="' + md + '" ' + (selMode === md ? 'selected' : '') + '>' + md + '</option>').join('') +
           '</select></div>' +
+          renderSplitPayBoxHtml(
+            'pk',
+            isSplitMode(selMode),
+            pk ? getBillCashPaid({ paid: pk.paidFee, mode: pk.mode, cashPaid: pk.cashPaid, onlinePaid: pk.onlinePaid }) : 0,
+            pk ? getBillOnlinePaid({ paid: pk.paidFee, mode: pk.mode, cashPaid: pk.cashPaid, onlinePaid: pk.onlinePaid }) : 0,
+            'pk-fee',
+            'pk-paid'
+          ) +
           '<div class="field">' +
             '<label>Payment Date (Collection Date) *</label>' +
             '<input id="pk-pay-date" class="input" type="date" required value="' + esc(selPayDate) + '" />' +
@@ -2132,10 +2276,16 @@
         }
       }
 
-      const mode = document.getElementById('pk-mode') ? document.getElementById('pk-mode').value : 'Cash';
+      const rawMode = document.getElementById('pk-mode') ? document.getElementById('pk-mode').value : 'Cash';
       const paymentDate = (document.getElementById('pk-pay-date') ? document.getElementById('pk-pay-date').value : '') || todayISO();
       let totalFee = Math.max(0, Number(document.getElementById('pk-fee').value || 0));
-      const paidFee = mode === 'Unpaid' ? 0 : Math.max(0, Number(document.getElementById('pk-paid').value || 0));
+      const sp = computePaymentSplit(
+        rawMode,
+        document.getElementById('pk-paid').value || 0,
+        document.getElementById('pk-cash-amt') ? document.getElementById('pk-cash-amt').value : 0,
+        document.getElementById('pk-online-amt') ? document.getElementById('pk-online-amt').value : 0
+      );
+      const paidFee = sp.paid;
       if (paidFee > totalFee) totalFee = paidFee;
 
       const data = {
@@ -2149,7 +2299,9 @@
         therapist: document.getElementById('pk-therapist').value.trim(),
         totalFee: totalFee,
         paidFee: paidFee,
-        mode: paidFee > 0 ? (mode === 'Unpaid' ? 'Cash' : mode) : 'Unpaid',
+        cashPaid: sp.cashPaid,
+        onlinePaid: sp.onlinePaid,
+        mode: sp.mode,
         notes: document.getElementById('pk-notes').value.trim()
       };
 
@@ -2164,16 +2316,19 @@
         const linked = state.bills.find(b => b.pkId === editId) ||
           state.bills.find(b => b.patientId === pid && b.type === 'Panchakarma' && (b.date === oldPayDate || b.date === oldStartDate));
         if (linked) {
-          const otherPaid = state.bills
-            .filter(b => b.pkId === editId && b.id !== linked.id)
-            .reduce((s, b) => s + Number(b.paid || 0), 0);
+          const otherBills = state.bills.filter(b => b.pkId === editId && b.id !== linked.id);
+          const otherPaid = otherBills.reduce((s, b) => s + Number(b.paid || 0), 0);
+          const otherCash = otherBills.reduce((s, b) => s + getBillCashPaid(b), 0);
+          const otherOnline = otherBills.reduce((s, b) => s + getBillOnlinePaid(b), 0);
           linked.pkId = editId;
           linked.patientId = pid;
           linked.date = data.paymentDate;
           linked.items = itemLabel;
           linked.total = Math.max(0, totalFee - otherPaid);
           linked.paid = Math.min(linked.total, Math.max(0, paidFee - otherPaid));
-          linked.mode = data.mode;
+          linked.cashPaid = Math.max(0, sp.cashPaid - otherCash);
+          linked.onlinePaid = Math.max(0, sp.onlinePaid - otherOnline);
+          linked.mode = (linked.cashPaid > 0 && linked.onlinePaid > 0) ? 'Cash + UPI' : (linked.onlinePaid > 0 ? 'UPI' : (linked.cashPaid > 0 ? 'Cash' : 'Unpaid'));
         } else if (totalFee > 0 || paidFee > 0) {
           state.bills.unshift({
             id: uid('b'),
@@ -2185,6 +2340,8 @@
             items: itemLabel,
             total: totalFee,
             paid: paidFee,
+            cashPaid: sp.cashPaid,
+            onlinePaid: sp.onlinePaid,
             mode: data.mode
           });
         }
@@ -2203,6 +2360,8 @@
             items: itemLabel,
             total: totalFee,
             paid: paidFee,
+            cashPaid: sp.cashPaid,
+            onlinePaid: sp.onlinePaid,
             mode: data.mode
           });
         }
@@ -2230,8 +2389,9 @@
       openModal('Collect Panchakarma Due — ' + p.name, '' +
         '<form onsubmit="saveCollectPkDue(event, \'' + esc(pk.id) + '\')" class="form-grid">' +
           '<div class="field col-span-2"><div class="item-meta">Program: <strong>' + esc(pk.program || pk.therapy) + '</strong> • Pending Due: <strong style="color:var(--red-600)">' + fmtRs(due) + '</strong></div></div>' +
-          '<div class="field"><label>Amount Collected (₹) *</label><input id="pk-coll-amt" class="input" type="number" min="1" max="' + due + '" required value="' + due + '" /></div>' +
-          '<div class="field"><label>Payment Mode *</label><select id="pk-coll-mode" class="select"><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Card">Card</option></select></div>' +
+          '<div class="field"><label>Amount Collected (₹) *</label><input id="pk-coll-amt" class="input" type="number" min="1" max="' + due + '" required value="' + due + '" oninput="var b=document.getElementById(\'pk-coll-split-box\');if(b)b.dataset.targetPaid=this.value;" /></div>' +
+          '<div class="field"><label>Payment Mode *</label><select id="pk-coll-mode" class="select" onchange="onPaymentModeChange(\'pk-coll\', \'pk-coll-amt\', \'pk-coll-amt\')"><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Cash + UPI">Cash + UPI</option><option value="Card">Card</option></select></div>' +
+          renderSplitPayBoxHtml('pk-coll', false, 0, 0, 'pk-coll-amt', 'pk-coll-amt') +
           '<div class="field col-span-2">' +
             '<label>Payment Date *</label>' +
             '<input id="pk-coll-date" class="input" type="date" required value="' + esc(todayISO()) + '" />' +
@@ -2253,13 +2413,26 @@
       const pk = state.panchakarma.find(x => x.id === id);
       if (!pk) return;
       const due = Math.max(0, Number(pk.totalFee || 0) - Number(pk.paidFee || 0));
-      const amt = Math.min(due, Math.max(0, Number(document.getElementById('pk-coll-amt').value || 0)));
-      const mode = document.getElementById('pk-coll-mode').value || 'Cash';
+      const rawMode = document.getElementById('pk-coll-mode').value || 'Cash';
+      const sp = computePaymentSplit(
+        rawMode,
+        document.getElementById('pk-coll-amt').value || 0,
+        document.getElementById('pk-coll-cash-amt') ? document.getElementById('pk-coll-cash-amt').value : 0,
+        document.getElementById('pk-coll-online-amt') ? document.getElementById('pk-coll-online-amt').value : 0
+      );
+      const amt = Math.min(due, sp.paid);
+      const actualCash = Math.min(amt, sp.cashPaid);
+      const actualOnline = Math.max(0, amt - actualCash);
+      const finalMode = (actualCash > 0 && actualOnline > 0) ? 'Cash + UPI' : (actualOnline > 0 ? (rawMode === 'Card' ? 'Card' : 'UPI') : 'Cash');
       const payDate = document.getElementById('pk-coll-date').value || todayISO();
       if (amt <= 0) return showToast('Valid amount daalein', 'error');
 
+      const prevCash = getBillCashPaid({ paid: pk.paidFee, mode: pk.mode, cashPaid: pk.cashPaid, onlinePaid: pk.onlinePaid });
+      const prevOnline = getBillOnlinePaid({ paid: pk.paidFee, mode: pk.mode, cashPaid: pk.cashPaid, onlinePaid: pk.onlinePaid });
       pk.paidFee = Number(pk.paidFee || 0) + amt;
-      pk.mode = mode;
+      pk.cashPaid = prevCash + actualCash;
+      pk.onlinePaid = prevOnline + actualOnline;
+      pk.mode = (pk.cashPaid > 0 && pk.onlinePaid > 0) ? 'Cash + UPI' : finalMode;
 
       // Purane unpaid bill ka pending balance kam karein taaki double-due na bane
       const origBill = state.bills.find(b => b.pkId === pk.id && (Number(b.total || 0) - Number(b.paid || 0)) > 0) ||
@@ -2268,7 +2441,7 @@
         origBill.total = Math.max(Number(origBill.paid || 0), Number(origBill.total || 0) - amt);
       }
 
-      state.bills.unshift({
+      const newCollBill = {
         id: uid('b'),
         pkId: pk.id,
         invoiceNo: generateInvoiceNo(),
@@ -2278,11 +2451,14 @@
         items: 'Panchakarma Payment — ' + (pk.program || pk.therapy),
         total: amt,
         paid: amt,
-        mode: mode
-      });
+        cashPaid: actualCash,
+        onlinePaid: actualOnline,
+        mode: finalMode
+      };
+      state.bills.unshift(newCollBill);
 
       saveState(); closeModal(); renderApp();
-      showToast(fmtRs(amt) + ' (' + mode + ') Total Collection mein add ho gaya!');
+      showToast(fmtRs(amt) + ' (' + formatBillModeDisplay(newCollBill) + ') Total Collection mein add ho gaya!');
     }
 
     function deletePk(id) {
@@ -2780,11 +2956,19 @@
             '</div>' +
           '</div>' +
           '<div class="field col-span-2"><label>Selected Medicines (Internal Stock Deduction Only)</label><div id="disp-cart-list" class="item-list"><p class="section-sub">No medicines added yet.</p></div></div>' +
-          '<div class="field"><label>Total Dispensing Bill (₹) *</label><input id="disp-total" class="input" type="number" min="0" required value="' + esc(totalVal) + '" ' + (editBill ? '' : 'oninput="document.getElementById(\'disp-paid\').value=this.value"') + ' /></div>' +
-          '<div class="field"><label>Paid Now (₹)</label><input id="disp-paid" class="input" type="number" min="0" value="' + esc(paidVal) + '" /></div>' +
-          '<div class="field"><label>Payment Mode</label><select id="disp-mode" class="select">' +
-            ['Cash', 'UPI', 'Card', 'Unpaid'].map(md => '<option ' + (modeVal === md ? 'selected' : '') + '>' + md + '</option>').join('') +
+          '<div class="field"><label>Total Dispensing Bill (₹) *</label><input id="disp-total" class="input" type="number" min="0" required value="' + esc(totalVal) + '" oninput="' + (editBill ? '' : 'document.getElementById(\'disp-paid\').value=this.value;') + 'var b=document.getElementById(\'disp-split-box\');if(b)b.dataset.targetPaid=document.getElementById(\'disp-paid\').value;" /></div>' +
+          '<div class="field"><label>Paid Now (₹)</label><input id="disp-paid" class="input" type="number" min="0" value="' + esc(paidVal) + '" oninput="var b=document.getElementById(\'disp-split-box\');if(b)b.dataset.targetPaid=this.value;" /></div>' +
+          '<div class="field"><label>Payment Mode</label><select id="disp-mode" class="select" onchange="onPaymentModeChange(\'disp\', \'disp-total\', \'disp-paid\')">' +
+            ['Cash', 'UPI', 'Cash + UPI', 'Card', 'Unpaid'].map(md => '<option ' + (modeVal === md ? 'selected' : '') + '>' + md + '</option>').join('') +
           '</select></div>' +
+          renderSplitPayBoxHtml(
+            'disp',
+            isSplitMode(modeVal),
+            editBill ? getBillCashPaid(editBill) : 0,
+            editBill ? getBillOnlinePaid(editBill) : 0,
+            'disp-total',
+            'disp-paid'
+          ) +
           '<div class="field"><label>Dispensing Note (Optional)</label><input id="disp-note" class="input" value="' + esc(noteVal) + '" placeholder="e.g. 15 Days Course" /></div>' +
           '<div class="field col-span-2" style="background:#fef9ec;border:1px solid #fde68a;border-radius:10px;padding:9px 11px;font-size:12px;color:#92400e">' +
             '🔒 <strong>Privacy Note:</strong> Patient ki Receipt aur WhatsApp message mein medicine ka naam <strong>nahi jayega</strong> — sirf <em>"Ayurvedic Medicine Dispensing"</em> aur bill amount dikhega.' +
@@ -2836,8 +3020,17 @@
       if (!patientId) return showToast('Select a patient', 'error');
       const dispDate = (document.getElementById('disp-date') ? document.getElementById('disp-date').value : '') || todayISO();
       const total = Number(document.getElementById('disp-total').value || 0);
-      const mode = document.getElementById('disp-mode').value;
-      const paidVal = mode === 'Unpaid' ? 0 : Number(document.getElementById('disp-paid').value || 0);
+      const rawMode = document.getElementById('disp-mode').value;
+      const sp = computePaymentSplit(
+        rawMode,
+        document.getElementById('disp-paid').value || 0,
+        document.getElementById('disp-cash-amt') ? document.getElementById('disp-cash-amt').value : 0,
+        document.getElementById('disp-online-amt') ? document.getElementById('disp-online-amt').value : 0
+      );
+      const actualPaid = Math.min(total, sp.paid);
+      const actualCash = Math.min(actualPaid, sp.cashPaid);
+      const actualOnline = Math.max(0, actualPaid - actualCash);
+      const mode = actualPaid <= 0 ? 'Unpaid' : sp.mode;
       const note = (document.getElementById('disp-note').value || '').trim();
       const invInput = (document.getElementById('disp-inv') ? document.getElementById('disp-inv').value : '').trim();
 
@@ -2866,7 +3059,9 @@
           ex.cartItems = dispenseCart.map(c => ({ medId: c.medId, name: c.name, qty: c.qty, unit: c.unit || 'Qty' }));
         }
         ex.total = total;
-        ex.paid = Math.min(total, Math.max(0, paidVal));
+        ex.paid = actualPaid;
+        ex.cashPaid = actualCash;
+        ex.onlinePaid = actualOnline;
         ex.mode = mode;
 
         saveState(); closeModal(); renderApp();
@@ -2905,7 +3100,9 @@
         internalMedicines: dispenseCart.map(c => c.name + ' (' + fmtMedStock(c.qty, c.unit || 'Qty') + ')').join(', '),
         cartItems: dispenseCart.map(c => ({ medId: c.medId, name: c.name, qty: c.qty, unit: c.unit || 'Qty' })),
         total: total,
-        paid: Math.min(total, Math.max(0, paidVal)),
+        paid: actualPaid,
+        cashPaid: actualCash,
+        onlinePaid: actualOnline,
         mode: mode
       };
       state.bills.unshift(newBill);
@@ -2973,8 +3170,8 @@
         : (state.expenses || []);
 
       const totalRev = scopedBills.reduce((s, b) => s + Number(b.paid || 0), 0);
-      const cashRev = scopedBills.filter(b => !isOnlineMode(b.mode)).reduce((s, b) => s + Number(b.paid || 0), 0);
-      const onlineRev = scopedBills.filter(b => isOnlineMode(b.mode)).reduce((s, b) => s + Number(b.paid || 0), 0);
+      const cashRev = scopedBills.reduce((s, b) => s + getBillCashPaid(b), 0);
+      const onlineRev = scopedBills.reduce((s, b) => s + getBillOnlinePaid(b), 0);
       const totalExp = scopedExps.reduce((s, e) => s + Number(e.amount || 0), 0);
       const netProfit = totalRev - totalExp;
       const carriedBills = (selYM === curYM)
@@ -3048,36 +3245,89 @@
         '</div>';
     }
 
-    function markBillPaid(id) {
+    function markBillPaid(id, returnToPatientId) {
       const b = state.bills.find(x => x.id === id);
       if (!b) return;
       const due = Math.max(0, Number(b.total || 0) - Number(b.paid || 0));
       if (due <= 0) return;
+      const p = getPatient(b.patientId);
+      const invNo = b.invoiceNo || ('SS-INV-' + String(b.id || '').slice(-4).toUpperCase());
+
+      openModal('Collect Pending Due — ' + p.name, '' +
+        '<form onsubmit="saveCollectBillDue(event, '' + esc(b.id) + '', '' + esc(returnToPatientId || '') + '')" class="form-grid">' +
+          '<div class="field col-span-2"><div class="item-meta">Invoice: <strong>' + esc(invNo) + '</strong> (' + esc(fmtDate(b.date)) + ') • Pending Due: <strong style="color:var(--red-600)">' + fmtRs(due) + '</strong></div></div>' +
+          '<div class="field"><label>Amount Collected (₹) *</label><input id="cb-amt" class="input" type="number" min="1" max="' + due + '" required value="' + due + '" oninput="var box=document.getElementById(\'cb-split-box\');if(box)box.dataset.targetPaid=this.value;" /></div>' +
+          '<div class="field"><label>Payment Mode *</label><select id="cb-mode" class="select" onchange="onPaymentModeChange(\'cb\', \'cb-amt\', \'cb-amt\')"><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Cash + UPI">Cash + UPI</option><option value="Card">Card</option></select></div>' +
+          renderSplitPayBoxHtml('cb', false, 0, 0, 'cb-amt', 'cb-amt') +
+          '<div class="field col-span-2">' +
+            '<label>Collection Date *</label>' +
+            '<input id="cb-date" class="input" type="date" required value="' + esc(todayISO()) + '" />' +
+            '<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:5px">' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'cb-date\').value=todayISO()">Today</button>' +
+              '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'cb-date\').value=yesterdayISO()">Yesterday</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="col-span-2" style="display:flex;justify-content:flex-end;gap:8px">' +
+            '<button type="button" class="btn btn-outline" onclick="closeModal()">Cancel</button>' +
+            '<button type="submit" class="btn btn-amber">Collect &amp; Save</button>' +
+          '</div>' +
+        '</form>'
+      );
+    }
+
+    function saveCollectBillDue(e, id, returnToPatientId) {
+      e.preventDefault();
+      const b = state.bills.find(x => x.id === id);
+      if (!b) return;
+      const due = Math.max(0, Number(b.total || 0) - Number(b.paid || 0));
+      if (due <= 0) return;
+
+      const rawMode = document.getElementById('cb-mode').value || 'Cash';
+      const sp = computePaymentSplit(
+        rawMode,
+        document.getElementById('cb-amt').value || 0,
+        document.getElementById('cb-cash-amt') ? document.getElementById('cb-cash-amt').value : 0,
+        document.getElementById('cb-online-amt') ? document.getElementById('cb-online-amt').value : 0
+      );
+      const amt = Math.min(due, sp.paid);
+      if (amt <= 0) return showToast('Valid amount daalein', 'error');
+
+      const actualCash = Math.min(amt, sp.cashPaid);
+      const actualOnline = Math.max(0, amt - actualCash);
+      const finalMode = (actualCash > 0 && actualOnline > 0) ? 'Cash + UPI' : (actualOnline > 0 ? (rawMode === 'Card' ? 'Card' : 'UPI') : 'Cash');
+      const collDate = document.getElementById('cb-date').value || todayISO();
+
       const curYM = todayISO().slice(0, 7);
       const billYM = String(b.date || '').slice(0, 7);
       if (billYM && billYM !== curYM) {
-        // Previous month is closed: keep old month's paid amount intact & add collected due to current month
         const oldInv = b.invoiceNo || ('SS-INV-' + String(b.id || '').slice(-4).toUpperCase());
         b.originalTotal = b.originalTotal || Number(b.total || 0);
-        b.total = Number(b.paid || 0);
+        b.total = Math.max(Number(b.paid || 0), Number(b.total || 0) - amt);
         state.bills.unshift({
           id: uid('b'),
           invoiceNo: generateInvoiceNo(),
           patientId: b.patientId,
-          date: todayISO(),
+          date: collDate,
           type: b.type || 'Due Recovery',
           items: 'Previous Due Collected (' + oldInv + ' • ' + fmtDate(b.date) + ') — ' + getPublicBillLabel(b),
-          total: due,
-          paid: due,
-          mode: (b.mode && b.mode !== 'Unpaid') ? b.mode : 'Cash'
+          total: amt,
+          paid: amt,
+          cashPaid: actualCash,
+          onlinePaid: actualOnline,
+          mode: finalMode
         });
-        saveState(); renderApp();
-        showToast(fmtRs(due) + ' collected & added to ' + fmtMonth(curYM) + '!');
       } else {
-        b.paid = b.total;
-        if (b.mode === 'Unpaid') b.mode = 'Cash';
-        saveState(); renderApp(); showToast('Payment collected!');
+        const prevCash = getBillCashPaid(b);
+        const prevOnline = getBillOnlinePaid(b);
+        b.paid = Number(b.paid || 0) + amt;
+        b.cashPaid = prevCash + actualCash;
+        b.onlinePaid = prevOnline + actualOnline;
+        b.mode = (b.cashPaid > 0 && b.onlinePaid > 0) ? 'Cash + UPI' : finalMode;
       }
+
+      saveState(); closeModal(); renderApp();
+      showToast(fmtRs(amt) + ' (' + formatBillModeDisplay({ paid: amt, mode: finalMode, cashPaid: actualCash, onlinePaid: actualOnline }) + ') collected!');
+      if (returnToPatientId) openPatientProfile(returnToPatientId);
     }
 
     function openEditBillModal(id) {
@@ -3101,10 +3351,11 @@
           '<div class="field col-span-2"><label>Patient *</label><select id="eb-pat" class="select" required>' + patientOptionsHtml(b.patientId || '') + '</select></div>' +
           '<div class="field col-span-2"><label>Particulars / Description</label><input id="eb-items" class="input" value="' + esc(b.items || '') + '" /></div>' +
           '<div class="field"><label>Total Amount (₹) *</label><input id="eb-total" class="input" type="number" min="0" required value="' + esc(Number(b.total || 0)) + '" /></div>' +
-          '<div class="field"><label>Paid Amount (₹)</label><input id="eb-paid" class="input" type="number" min="0" value="' + esc(Number(b.paid || 0)) + '" /></div>' +
-          '<div class="field col-span-2"><label>Payment Mode</label><select id="eb-mode" class="select">' +
-            ['Cash', 'UPI', 'Card', 'Unpaid'].map(md => '<option ' + ((b.mode || 'Cash') === md ? 'selected' : '') + '>' + md + '</option>').join('') +
+          '<div class="field"><label>Paid Amount (₹)</label><input id="eb-paid" class="input" type="number" min="0" value="' + esc(Number(b.paid || 0)) + '" oninput="var box=document.getElementById(\'eb-split-box\');if(box)box.dataset.targetPaid=this.value;" /></div>' +
+          '<div class="field col-span-2"><label>Payment Mode</label><select id="eb-mode" class="select" onchange="onPaymentModeChange(\'eb\', \'eb-total\', \'eb-paid\')">' +
+            ['Cash', 'UPI', 'Cash + UPI', 'Card', 'Unpaid'].map(md => '<option ' + ((b.mode || 'Cash') === md ? 'selected' : '') + '>' + md + '</option>').join('') +
           '</select></div>' +
+          renderSplitPayBoxHtml('eb', isSplitMode(b.mode), getBillCashPaid(b), getBillOnlinePaid(b), 'eb-total', 'eb-paid') +
           '<div class="col-span-2" style="display:flex;justify-content:flex-end;gap:8px">' +
             '<button type="button" class="btn btn-outline" onclick="closeModal()">Cancel</button>' +
             '<button type="submit" class="btn btn-primary">Save Changes</button>' +
@@ -3118,15 +3369,25 @@
       const b = state.bills.find(x => x.id === id);
       if (!b) return;
       const total = Number(document.getElementById('eb-total').value || 0);
-      const mode = document.getElementById('eb-mode').value || 'Cash';
-      const paidVal = mode === 'Unpaid' ? 0 : Number(document.getElementById('eb-paid').value || 0);
+      const rawMode = document.getElementById('eb-mode').value || 'Cash';
+      const sp = computePaymentSplit(
+        rawMode,
+        document.getElementById('eb-paid').value || 0,
+        document.getElementById('eb-cash-amt') ? document.getElementById('eb-cash-amt').value : 0,
+        document.getElementById('eb-online-amt') ? document.getElementById('eb-online-amt').value : 0
+      );
+      const actualPaid = Math.min(total, sp.paid);
+      const actualCash = Math.min(actualPaid, sp.cashPaid);
+      const actualOnline = Math.max(0, actualPaid - actualCash);
       b.invoiceNo = (document.getElementById('eb-inv').value || '').trim() || b.invoiceNo;
       b.date = document.getElementById('eb-date').value || b.date || todayISO();
       b.patientId = document.getElementById('eb-pat').value || b.patientId;
       b.items = (document.getElementById('eb-items').value || '').trim() || b.items;
       b.total = total;
-      b.paid = Math.min(total, Math.max(0, paidVal));
-      b.mode = mode;
+      b.paid = actualPaid;
+      b.cashPaid = actualCash;
+      b.onlinePaid = actualOnline;
+      b.mode = actualPaid <= 0 ? 'Unpaid' : sp.mode;
       saveState(); closeModal(); renderApp();
       showToast('Bill updated (' + fmtDate(b.date) + ')!');
     }
@@ -3212,8 +3473,10 @@
         const amt = Number(b.paid || 0);
         if (amt <= 0) return;
         const dObj = ensureDay(b.date || todayISO());
-        if (isOnlineMode(b.mode)) { onlineIn += amt; dObj.onlineIn += amt; }
-        else { cashIn += amt; dObj.cashIn += amt; }
+        const cAmt = getBillCashPaid(b);
+        const oAmt = getBillOnlinePaid(b);
+        cashIn += cAmt; dObj.cashIn += cAmt;
+        onlineIn += oAmt; dObj.onlineIn += oAmt;
       });
 
       mExps.forEach(e => {
