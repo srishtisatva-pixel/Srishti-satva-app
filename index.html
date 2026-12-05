@@ -882,6 +882,7 @@
     let searchPat = '';
     let patViewMode = 'all'; // 'all' or 'opd_date'
     let opdSelectedDate = todayISO();
+    let opdRegisterMonth = todayISO().slice(0, 7);
     let reportMonth = todayISO().slice(0, 7);
     let billMonth = todayISO().slice(0, 7);
     let fuFilter = 'tomorrow';
@@ -1049,6 +1050,8 @@
       const todayCash = todayBills.filter(b => !isOnlineMode(b.mode)).reduce((s, b) => s + Number(b.paid || 0), 0);
       const todayOnline = todayBills.filter(b => isOnlineMode(b.mode)).reduce((s, b) => s + Number(b.paid || 0), 0);
       const todayOpdCount = state.visits.filter(v => v.date === today).length;
+      const todayDailySummary = getDailyPatientsSummary(today);
+      const todayUniquePatCount = todayDailySummary.patients.length;
 
       const monthBills = state.bills.filter(b => String(b.date || '').startsWith(curMonth));
       const monthColl = monthBills.reduce((s, b) => s + Number(b.paid || 0), 0);
@@ -1067,7 +1070,7 @@
         '<div class="kpi-grid">' +
           '<div class="kpi-card" onclick="switchTab(\'accounts\')"><div class="kpi-label">Today\'s Collection</div><div class="kpi-val green">' + fmtRs(todayColl) + '</div><div class="kpi-foot">Cash: ' + fmtRs(todayCash) + ' • Online: ' + fmtRs(todayOnline) + '</div></div>' +
           '<div class="kpi-card" onclick="reportMonth=\'' + curMonth + '\';switchTab(\'accounts\')"><div class="kpi-label">' + esc(fmtMonth(curMonth)) + ' Collection</div><div class="kpi-val green">' + fmtRs(monthColl) + '</div><div class="kpi-foot">Exp: ' + fmtRs(monthExp) + ' • Net Profit: ' + fmtRs(monthColl - monthExp) + '</div></div>' +
-          '<div class="kpi-card" onclick="patViewMode=\'opd_date\';opdSelectedDate=\'' + today + '\';switchTab(\'patients\')"><div class="kpi-label">Today\'s OPD</div><div class="kpi-val">' + todayOpdCount + '</div><div class="kpi-foot">Total Patients: ' + state.patients.length + '</div></div>' +
+          '<div class="kpi-card" onclick="patViewMode=\'opd_date\';opdSelectedDate=\'' + today + '\';switchTab(\'patients\')"><div class="kpi-label">Today\'s Patients &amp; OPD</div><div class="kpi-val">' + todayUniquePatCount + ' <span style="font-size:13px;font-weight:700;color:var(--text-muted)">(' + todayOpdCount + ' OPD)</span></div><div class="kpi-foot">Meds: ' + todayDailySummary.medCount + ' • Panch.: ' + todayDailySummary.pkCount + ' • Tap for list</div></div>' +
           '<div class="kpi-card" onclick="fuFilter=\'tomorrow\';switchTab(\'followups\')"><div class="kpi-label">24h Follow-up Alert</div><div class="kpi-val amber">' + fu24h.length + '</div><div class="kpi-foot">Today/Overdue: ' + fuDueToday.length + '</div></div>' +
           '<div class="kpi-card" onclick="switchTab(\'panchakarma\')"><div class="kpi-label">Active Panchakarma</div><div class="kpi-val">' + activePk.length + '</div><div class="kpi-foot">' + state.programs.length + ' Programs</div></div>' +
           '<div class="kpi-card" onclick="billMonth=\'\';billFilter=\'pending\';switchTab(\'billing\')"><div class="kpi-label">Pending Dues</div><div class="kpi-val ' + (totalDues > 0 ? 'red' : 'green') + '">' + fmtRs(totalDues) + '</div><div class="kpi-foot">' + (pendingBillsCount > 0 ? (pendingBillsCount + ' Pending Bills') : 'All Clear ✓') + '</div></div>' +
@@ -1159,43 +1162,274 @@
       if (container) container.innerHTML = renderPatientsListHtml();
     }
 
+    function getPatientOverallPendingDue(patientId) {
+      return state.bills
+        .filter(b => b.patientId === patientId)
+        .reduce((s, b) => s + Math.max(0, Number(b.total || 0) - Number(b.paid || 0)), 0);
+    }
+
+    function getDailyPatientsSummary(targetDate) {
+      const visits = state.visits.filter(v => v.date === targetDate);
+      const bills = state.bills.filter(b => b.date === targetDate);
+      const pks = state.panchakarma.filter(pk => pk.startDate === targetDate || pk.paymentDate === targetDate);
+
+      const patMap = {};
+      function ensurePat(pid) {
+        if (!pid) return null;
+        if (!patMap[pid]) {
+          patMap[pid] = {
+            patientId: pid,
+            patient: getPatient(pid),
+            visits: [],
+            dispensingBills: [],
+            pkItems: [],
+            pkBills: [],
+            opdBills: [],
+            otherBills: [],
+            dayTotal: 0,
+            dayPaid: 0,
+            dayCashPaid: 0,
+            dayOnlinePaid: 0,
+            dayDue: 0,
+            modes: []
+          };
+        }
+        return patMap[pid];
+      }
+
+      visits.forEach(v => {
+        const entry = ensurePat(v.patientId);
+        if (entry) entry.visits.push(v);
+      });
+
+      pks.forEach(pk => {
+        const entry = ensurePat(pk.patientId);
+        if (entry && !entry.pkItems.some(x => x.id === pk.id)) {
+          entry.pkItems.push(pk);
+        }
+      });
+
+      bills.forEach(b => {
+        const entry = ensurePat(b.patientId);
+        if (!entry) return;
+        const tot = Number(b.total || 0);
+        const pd = Number(b.paid || 0);
+        entry.dayTotal += tot;
+        entry.dayPaid += pd;
+        if (pd > 0) {
+          if (isOnlineMode(b.mode)) entry.dayOnlinePaid += pd;
+          else entry.dayCashPaid += pd;
+          const mLabel = b.mode || 'Cash';
+          if (entry.modes.indexOf(mLabel) === -1) entry.modes.push(mLabel);
+        }
+        if (b.type === 'Dispensing') entry.dispensingBills.push(b);
+        else if (b.type === 'Panchakarma') entry.pkBills.push(b);
+        else if (b.type === 'OPD') entry.opdBills.push(b);
+        else entry.otherBills.push(b);
+      });
+
+      const patients = Object.values(patMap).map(entry => {
+        entry.dayDue = Math.max(0, entry.dayTotal - entry.dayPaid);
+        entry.overallDue = getPatientOverallPendingDue(entry.patientId);
+        return entry;
+      });
+
+      return {
+        date: targetDate,
+        patients: patients,
+        opdCount: visits.length,
+        medCount: patients.filter(p => p.dispensingBills.length > 0).length,
+        pkCount: patients.filter(p => p.pkItems.length > 0 || p.pkBills.length > 0).length,
+        totalBilled: patients.reduce((s, p) => s + p.dayTotal, 0),
+        totalPaid: patients.reduce((s, p) => s + p.dayPaid, 0),
+        totalCash: patients.reduce((s, p) => s + p.dayCashPaid, 0),
+        totalOnline: patients.reduce((s, p) => s + p.dayOnlinePaid, 0),
+        totalDayDue: patients.reduce((s, p) => s + p.dayDue, 0)
+      };
+    }
+
+    function renderDailyPatientCardHtml(entry, idx) {
+      const p = entry.patient;
+      const tags = [];
+      if (entry.visits.length) tags.push('<span class="badge badge-green">🩺 OPD (' + entry.visits.length + ')</span>');
+      if (entry.dispensingBills.length) tags.push('<span class="badge badge-amber">💊 Medicine (' + entry.dispensingBills.length + ')</span>');
+      if (entry.pkItems.length || entry.pkBills.length) tags.push('<span class="badge" style="background:#ffedd5;color:#c2410c">🌿 Panchakarma</span>');
+      if (entry.otherBills.length) tags.push('<span class="badge badge-green">💰 Due Recovery</span>');
+
+      const detailsHtml = [];
+
+      entry.visits.forEach(v => {
+        detailsHtml.push(
+          '<div style="margin-top:5px;font-size:12px;color:var(--text-main)">' +
+            '🩺 <strong>OPD Consultation:</strong> ' + esc(v.doctor || DOCTORS[0]) +
+            (v.diagnosis ? (' • <strong>Diagnosis:</strong> ' + esc(v.diagnosis)) : '') +
+            (v.complaints ? (' • <strong>Complaints:</strong> ' + esc(v.complaints)) : '') +
+            (Number(v.fee || 0) > 0 ? (' (' + fmtRs(v.fee) + ')') : ' (Free / Follow-up)') +
+          '</div>'
+        );
+      });
+
+      entry.dispensingBills.forEach(b => {
+        const medsText = b.internalMedicines || getPublicBillLabel(b);
+        detailsHtml.push(
+          '<div style="margin-top:5px;padding:6px 9px;background:#fef9ec;border:1px solid #fde68a;border-radius:8px;font-size:12px;color:#78350f">' +
+            '💊 <strong>Dawai / Medicine Taken:</strong> ' + esc(medsText) +
+            ' • <strong>Bill:</strong> ' + fmtRs(b.total) + ' | <strong>Paid:</strong> ' + fmtRs(b.paid) + ' (' + esc(b.mode || 'Cash') + ')' +
+          '</div>'
+        );
+      });
+
+      const shownPkIds = {};
+      entry.pkItems.forEach(pk => {
+        shownPkIds[pk.id] = true;
+        const pkDue = Math.max(0, Number(pk.totalFee || 0) - Number(pk.paidFee || 0));
+        const isStartToday = pk.startDate === entry.date;
+        const isPaidToday = pk.paymentDate === entry.date;
+        const statusNote = (isStartToday && isPaidToday)
+          ? 'Enrolled &amp; Started Today'
+          : (isPaidToday ? ('Enrolled Today • Therapy Start: ' + fmtDate(pk.startDate)) : 'Therapy Start Today');
+        detailsHtml.push(
+          '<div style="margin-top:5px;padding:6px 9px;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;font-size:12px;color:#9a3412">' +
+            '🌿 <strong>Panchakarma Enrolled:</strong> ' + esc(pk.program || 'Custom Therapy') +
+            ' (' + esc(pk.therapy || '-') + ' • ' + Number(pk.completedDays || 0) + '/' + Number(pk.totalDays || 1) + ' Sessions)' +
+            ' • <span style="font-weight:700">' + statusNote + '</span>' +
+            ' • Package: ' + fmtRs(pk.totalFee || 0) + ' | Paid Total: ' + fmtRs(pk.paidFee || 0) +
+            (pkDue > 0 ? (' | <strong style="color:#dc2626">Package Due: ' + fmtRs(pkDue) + '</strong>') : ' | <strong style="color:#15803d">Paid ✓</strong>') +
+          '</div>'
+        );
+      });
+
+      entry.pkBills.forEach(b => {
+        if (b.pkId && shownPkIds[b.pkId]) return;
+        detailsHtml.push(
+          '<div style="margin-top:5px;padding:6px 9px;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;font-size:12px;color:#9a3412">' +
+            '🌿 <strong>Panchakarma Payment:</strong> ' + esc(b.items || 'Panchakarma') +
+            ' • <strong>Paid:</strong> ' + fmtRs(b.paid) + ' (' + esc(b.mode || 'Cash') + ')' +
+          '</div>'
+        );
+      });
+
+      entry.otherBills.forEach(b => {
+        detailsHtml.push(
+          '<div style="margin-top:5px;font-size:12px;color:var(--forest-800)">' +
+            '💰 <strong>' + esc(b.type || 'Payment') + ':</strong> ' + esc(getPublicBillLabel(b)) +
+            ' • <strong>Paid:</strong> ' + fmtRs(b.paid) + ' (' + esc(b.mode || 'Cash') + ')' +
+          '</div>'
+        );
+      });
+
+      const paySplitParts = [];
+      if (entry.dayCashPaid > 0) paySplitParts.push('💵 Cash: ' + fmtRs(entry.dayCashPaid));
+      if (entry.dayOnlinePaid > 0) paySplitParts.push('📱 Online: ' + fmtRs(entry.dayOnlinePaid));
+      const paySplitStr = paySplitParts.length ? (' (' + paySplitParts.join(' • ') + ')') : (entry.dayTotal > 0 ? ' (Unpaid)' : '');
+
+      return '<div class="item-row" style="border-left:4px solid ' + (entry.dayDue > 0 || entry.overallDue > 0 ? '#dc2626' : '#17583b') + '">' +
+        '<div class="item-main">' +
+          '<div class="item-title" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">' +
+            '<span>' + (idx + 1) + '. ' + esc(p.name) + '</span>' +
+            '<span class="badge badge-green">' + esc(p.code || 'SS') + '</span>' +
+            tags.join(' ') +
+          '</div>' +
+          '<div class="item-meta">📞 ' + esc(p.phone || '-') + (p.age ? (' • ' + esc(p.age) + ' yrs') : '') + (p.gender ? (' / ' + esc(p.gender)) : '') + '</div>' +
+          detailsHtml.join('') +
+          '<div style="margin-top:8px;padding-top:7px;border-top:1px dashed var(--ivory-300);display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px">' +
+            '<span class="badge badge-amber">Total Bill: ' + fmtRs(entry.dayTotal) + '</span>' +
+            '<span class="badge badge-green">Paid: ' + fmtRs(entry.dayPaid) + esc(paySplitStr) + '</span>' +
+            (entry.dayDue > 0
+              ? '<span class="badge badge-red">⏳ Today Due (बकाया): ' + fmtRs(entry.dayDue) + '</span>'
+              : (entry.dayTotal > 0 ? '<span class="badge badge-green">✓ Today Clear</span>' : '')) +
+            (entry.overallDue > entry.dayDue
+              ? '<span class="badge badge-red">⚠️ Total Patient Due: ' + fmtRs(entry.overallDue) + '</span>'
+              : '') +
+          '</div>' +
+        '</div>' +
+        '<div class="item-actions">' +
+          '<button type="button" class="btn btn-primary btn-sm" onclick="openOpdModal(\'' + esc(p.id) + '\')">+ OPD</button>' +
+          '<button type="button" class="btn btn-amber btn-sm" onclick="openDispenseModal(\'' + esc(p.id) + '\')">💊 Dispense</button>' +
+          '<button type="button" class="btn btn-orange btn-sm" onclick="openPkModalForPatient(\'' + esc(p.id) + '\')">🌿 Panch.</button>' +
+          '<button type="button" class="btn btn-soft btn-sm" onclick="openPatientProfile(\'' + esc(p.id) + '\')">History</button>' +
+        '</div>' +
+      '</div>';
+    }
+
     function renderOpdByDateHtml() {
       const selDate = opdSelectedDate || '';
-      const visits = state.visits.filter(v => !selDate || v.date === selDate);
-      const totalOpdFee = visits.reduce((s, v) => s + Number(v.fee || 0), 0);
+      const isAllDatesMode = !selDate;
+
+      if (!isAllDatesMode) {
+        const sum = getDailyPatientsSummary(selDate);
+        return '' +
+          '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;background:var(--ivory-50);padding:10px;border-radius:10px;border:1px solid var(--ivory-200)">' +
+            '<input type="date" class="input" style="max-width:170px" value="' + esc(selDate) + '" onchange="opdSelectedDate=this.value;renderApp()" />' +
+            '<button type="button" class="btn btn-sm ' + (selDate === todayISO() ? 'btn-primary' : 'btn-outline') + '" onclick="opdSelectedDate=todayISO();renderApp()">Today</button>' +
+            '<button type="button" class="btn btn-sm ' + (selDate === yesterdayISO() ? 'btn-primary' : 'btn-outline') + '" onclick="opdSelectedDate=yesterdayISO();renderApp()">Yesterday</button>' +
+            '<button type="button" class="btn btn-sm btn-outline" onclick="opdSelectedDate=\'\';renderApp()">📅 Date-by-Date (1, 2, 3... Tarikh)</button>' +
+          '</div>' +
+
+          '<div class="kpi-grid" style="margin-bottom:14px">' +
+            '<div class="kpi-card"><div class="kpi-label">Patients on ' + esc(fmtDate(selDate)) + '</div><div class="kpi-val">' + sum.patients.length + '</div><div class="kpi-foot">OPD: ' + sum.opdCount + ' • Meds: ' + sum.medCount + ' • Panch.: ' + sum.pkCount + '</div></div>' +
+            '<div class="kpi-card"><div class="kpi-label">Total Billed</div><div class="kpi-val amber">' + fmtRs(sum.totalBilled) + '</div><div class="kpi-foot">Is date ka total bill</div></div>' +
+            '<div class="kpi-card"><div class="kpi-label">Total Paid (Received)</div><div class="kpi-val green">' + fmtRs(sum.totalPaid) + '</div><div class="kpi-foot">💵 Cash: ' + fmtRs(sum.totalCash) + ' • 📱 Online: ' + fmtRs(sum.totalOnline) + '</div></div>' +
+            '<div class="kpi-card"><div class="kpi-label">Pending Due (बकाया बाकी)</div><div class="kpi-val ' + (sum.totalDayDue > 0 ? 'red' : 'green') + '">' + fmtRs(sum.totalDayDue) + '</div><div class="kpi-foot">' + (sum.totalDayDue > 0 ? 'Is date ka baki balance' : 'No Due on this date ✓') + '</div></div>' +
+          '</div>' +
+
+          '<div class="item-list">' +
+            (sum.patients.map((entry, idx) => renderDailyPatientCardHtml(entry, idx)).join('') ||
+              '<p class="section-sub">Is date (' + esc(fmtDate(selDate)) + ') par koi patient visit, medicine dispensing ya Panchakarma entry nahi hai.</p>') +
+          '</div>';
+      }
+
+      // Date-by-Date Register (1 tarikh, 2 tarikh, 3 tarikh...)
+      const dateSet = new Set();
+      state.visits.forEach(v => { if (v.date) dateSet.add(v.date); });
+      state.bills.forEach(b => { if (b.date) dateSet.add(b.date); });
+      state.panchakarma.forEach(pk => {
+        if (pk.startDate) dateSet.add(pk.startDate);
+        if (pk.paymentDate) dateSet.add(pk.paymentDate);
+      });
+
+      const ymFilter = opdRegisterMonth || '';
+      const allDates = Array.from(dateSet)
+        .filter(d => !ymFilter || String(d).startsWith(ymFilter))
+        .sort((a, b) => a.localeCompare(b)); // 1 tarikh, 2 tarikh, 3 tarikh chronological order
+
+      const dailySummaries = allDates.map(d => getDailyPatientsSummary(d)).filter(s => s.patients.length > 0);
+      const regTotalPatients = dailySummaries.reduce((s, d) => s + d.patients.length, 0);
+      const regTotalPaid = dailySummaries.reduce((s, d) => s + d.totalPaid, 0);
+      const regTotalDue = dailySummaries.reduce((s, d) => s + d.totalDayDue, 0);
 
       return '' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:14px;background:var(--ivory-50);padding:10px;border-radius:10px;border:1px solid var(--ivory-200)">' +
-          '<input type="date" class="input" style="max-width:175px" value="' + esc(selDate) + '" onchange="opdSelectedDate=this.value;renderApp()" />' +
-          '<button type="button" class="btn btn-sm ' + (selDate === todayISO() ? 'btn-primary' : 'btn-outline') + '" onclick="opdSelectedDate=todayISO();renderApp()">Today</button>' +
-          '<button type="button" class="btn btn-sm ' + (selDate === yesterdayISO() ? 'btn-primary' : 'btn-outline') + '" onclick="opdSelectedDate=yesterdayISO();renderApp()">Yesterday</button>' +
-          '<button type="button" class="btn btn-sm ' + (!selDate ? 'btn-primary' : 'btn-outline') + '" onclick="opdSelectedDate=\'\';renderApp()">All Dates</button>' +
-          '<span class="badge badge-green" style="margin-left:auto">' + visits.length + ' OPD • ' + fmtRs(totalOpdFee) + '</span>' +
+          '<button type="button" class="btn btn-sm btn-outline" onclick="opdSelectedDate=todayISO();renderApp()">Today</button>' +
+          '<button type="button" class="btn btn-sm btn-outline" onclick="opdSelectedDate=yesterdayISO();renderApp()">Yesterday</button>' +
+          '<button type="button" class="btn btn-sm btn-amber" onclick="opdSelectedDate=\'\';renderApp()">📅 Date-by-Date (1, 2, 3... Tarikh)</button>' +
+          '<input type="month" class="input" style="max-width:165px" value="' + esc(ymFilter || todayISO().slice(0, 7)) + '" onchange="opdRegisterMonth=this.value;renderApp()" />' +
+          '<button type="button" class="btn btn-sm ' + (!ymFilter ? 'btn-primary' : 'btn-outline') + '" onclick="opdRegisterMonth=\'\';renderApp()">All Months</button>' +
+          '<span class="badge badge-green" style="margin-left:auto">' + dailySummaries.length + ' Days • ' + regTotalPatients + ' Visits • Paid: ' + fmtRs(regTotalPaid) + (regTotalDue > 0 ? (' • Due: ' + fmtRs(regTotalDue)) : '') + '</span>' +
         '</div>' +
-        '<div class="item-list">' +
-          (visits.map((v, idx) => {
-            const p = getPatient(v.patientId);
-            return '<div class="item-row">' +
-              '<div class="item-main">' +
-                '<div class="item-title">' + (idx + 1) + '. ' + esc(p.name) + ' <span class="badge badge-amber">' + esc(fmtDate(v.date)) + '</span> <span class="badge badge-green">' + fmtRs(v.fee || 0) + '</span></div>' +
-                '<div class="item-meta">📞 ' + esc(p.phone || '-') + ' • 👨‍⚕️ ' + esc(v.doctor || DOCTORS[0]) + '</div>' +
-                '<div class="item-meta"><strong>Complaints:</strong> ' + esc(v.complaints || '-') + ' • <strong>Diagnosis:</strong> ' + esc(v.diagnosis || '-') + '</div>' +
+        (dailySummaries.map(sum =>
+          '<div style="margin-bottom:18px;border:1px solid var(--ivory-300);border-radius:12px;overflow:hidden;background:#fff">' +
+            '<div style="padding:10px 14px;background:var(--forest-900);color:#fff;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">' +
+              '<div style="font-size:14px;font-weight:800">📅 ' + esc(fmtDate(sum.date)) + ' <span style="font-size:12px;font-weight:600;color:#a7f3d0">(' + sum.patients.length + ' Patients: OPD ' + sum.opdCount + ', Meds ' + sum.medCount + ', Panch. ' + sum.pkCount + ')</span></div>' +
+              '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px">' +
+                '<span class="badge badge-green">Paid: ' + fmtRs(sum.totalPaid) + ' (Cash: ' + fmtRs(sum.totalCash) + ' • Online: ' + fmtRs(sum.totalOnline) + ')</span>' +
+                (sum.totalDayDue > 0 ? '<span class="badge badge-red">Due: ' + fmtRs(sum.totalDayDue) + '</span>' : '') +
+                '<button type="button" class="btn btn-outline btn-sm" onclick="opdSelectedDate=\'' + esc(sum.date) + '\';renderApp()">Open Date</button>' +
               '</div>' +
-              '<div class="item-actions">' +
-                '<button type="button" class="btn btn-amber btn-sm" onclick="openDispenseModal(\'' + esc(p.id) + '\')">Dispense</button>' +
-                '<button type="button" class="btn btn-soft btn-sm" onclick="openPatientProfile(\'' + esc(p.id) + '\')">History</button>' +
-              '</div>' +
-            '</div>';
-          }).join('') || '<p class="section-sub">Is date par koi OPD visit nahi hai.</p>') +
-        '</div>';
+            '</div>' +
+            '<div class="item-list" style="padding:10px">' +
+              sum.patients.map((entry, idx) => renderDailyPatientCardHtml(entry, idx)).join('') +
+            '</div>' +
+          '</div>'
+        ).join('') || '<p class="section-sub">Is mahine mein abhi koi daily patient entry nahi hai.</p>');
     }
 
     function renderPatientsTab() {
-      const todayOpdCount = state.visits.filter(v => v.date === todayISO()).length;
+      const todaySummary = getDailyPatientsSummary(todayISO());
       return '' +
         '<div class="card">' +
           '<div class="section-head">' +
-            '<div><div class="section-title">👥 Patients &amp; OPD Registry (' + state.patients.length + ')</div><div class="section-sub">A–Z Patient List &amp; Date-wise Daily OPD Register</div></div>' +
+            '<div><div class="section-title">👥 Patients &amp; Daily Register (' + state.patients.length + ')</div><div class="section-sub">A–Z Patient List &amp; Date-wise Daily Patients (OPD, Medicine, Panchakarma, Paid &amp; Due)</div></div>' +
             '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
               '<button type="button" class="btn btn-outline" onclick="openPatientModal()">+ Add Patient Only</button>' +
               '<button type="button" class="btn btn-primary" onclick="openOpdModal()">+ New OPD Visit</button>' +
@@ -1203,7 +1437,7 @@
           '</div>' +
           '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">' +
             '<button type="button" class="btn btn-sm ' + (patViewMode === 'all' ? 'btn-primary' : 'btn-outline') + '" onclick="patViewMode=\'all\';renderApp()">👥 All Patients A–Z (' + state.patients.length + ')</button>' +
-            '<button type="button" class="btn btn-sm ' + (patViewMode === 'opd_date' ? 'btn-amber' : 'btn-outline') + '" onclick="patViewMode=\'opd_date\';renderApp()">📅 Date-wise OPD (Today: ' + todayOpdCount + ')</button>' +
+            '<button type="button" class="btn btn-sm ' + (patViewMode === 'opd_date' ? 'btn-amber' : 'btn-outline') + '" onclick="patViewMode=\'opd_date\';renderApp()">📅 Date-wise Daily Patients &amp; OPD (Today: ' + todaySummary.patients.length + ')</button>' +
           '</div>' +
           (patViewMode === 'opd_date'
             ? renderOpdByDateHtml()
@@ -1786,7 +2020,11 @@
       );
     }
 
-    function openPkModal(editId, preProgId, preSessions) {
+    function openPkModalForPatient(patientId) {
+      openPkModal(null, null, null, patientId);
+    }
+
+    function openPkModal(editId, preProgId, preSessions, prePatientId) {
       const pk = editId ? state.panchakarma.find(x => x.id === editId) : null;
       const preProg = preProgId ? state.programs.find(x => x.id === preProgId) : null;
       const selProgName = pk ? (pk.program || '') : (preProg ? preProg.name : '');
@@ -1801,7 +2039,7 @@
 
       openModal(pk ? 'Edit Panchakarma Session' : 'Schedule Panchakarma Patient', '' +
         '<form onsubmit="savePk(event, \'' + esc(editId || '') + '\')" class="form-grid">' +
-          '<div class="field col-span-2"><label>Select Patient *</label><select id="pk-pat" class="select" required>' + patientOptionsHtml(pk ? pk.patientId : '') + '</select></div>' +
+          '<div class="field col-span-2"><label>Select Patient *</label><select id="pk-pat" class="select" required>' + patientOptionsHtml(pk ? pk.patientId : (prePatientId || '')) + '</select></div>' +
           '<div class="field col-span-2">' +
             '<label>Management Program</label>' +
             '<select id="pk-prog" class="select" onchange="onPkProgramSelect(this.value)">' +
@@ -3063,8 +3301,9 @@
                   const totIn = d.cashIn + d.onlineIn;
                   const totExp = d.cashExp + d.onlineExp;
                   const net = totIn - totExp;
-                  return '<tr>' +
-                    '<td><strong>' + esc(fmtDate(d.date)) + '</strong></td>' +
+                  const dayPats = getDailyPatientsSummary(d.date).patients.length;
+                  return '<tr style="cursor:pointer" title="Tap to view patients of this date" onclick="patViewMode=\'opd_date\';opdSelectedDate=\'' + esc(d.date) + '\';switchTab(\'patients\')">' +
+                    '<td><strong>' + esc(fmtDate(d.date)) + '</strong> <span style="font-size:11px;color:var(--forest-700)">(' + dayPats + ' Pats →)</span></td>' +
                     '<td class="num">' + d.opd + '</td>' +
                     '<td class="num">' + fmtRs(d.cashIn) + '</td>' +
                     '<td class="num">' + fmtRs(d.onlineIn) + '</td>' +
