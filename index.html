@@ -934,11 +934,11 @@
       return '<div id="' + esc(prefix) + '-split-box" data-target-paid="' + targetRef + '" class="col-span-2 form-grid" style="' + (isSplit ? '' : 'display:none;') + 'background:#f0fdf4;padding:10px 12px;border-radius:10px;border:1px solid #86efac">' +
         '<div class="field">' +
           '<label>💵 Cash Paid (₹)</label>' +
-          '<input id="' + esc(prefix) + '-cash-amt" class="input" type="number" min="0" value="' + esc(Number(cashVal || 0)) + '" oninput="onSplitAmountInput('' + esc(prefix) + '', 'cash', '' + esc(totalId || '') + '', '' + esc(paidId || '') + '')" />' +
+          '<input id="' + esc(prefix) + '-cash-amt" class="input" type="number" min="0" value="' + esc(Number(cashVal || 0)) + '" oninput="onSplitAmountInput(\'' + esc(prefix) + '\', \'cash\', \'' + esc(totalId || '') + '\', \'' + esc(paidId || '') + '\')" />' +
         '</div>' +
         '<div class="field">' +
           '<label>📱 UPI / Online Paid (₹)</label>' +
-          '<input id="' + esc(prefix) + '-online-amt" class="input" type="number" min="0" value="' + esc(Number(onlineVal || 0)) + '" oninput="onSplitAmountInput('' + esc(prefix) + '', 'online', '' + esc(totalId || '') + '', '' + esc(paidId || '') + '')" />' +
+          '<input id="' + esc(prefix) + '-online-amt" class="input" type="number" min="0" value="' + esc(Number(onlineVal || 0)) + '" oninput="onSplitAmountInput(\'' + esc(prefix) + '\', \'online\', \'' + esc(totalId || '') + '\', \'' + esc(paidId || '') + '\')" />' +
         '</div>' +
         '<div class="col-span-2" style="font-size:11px;color:#166534">💡 Cash amount daalte hi baaki UPI amount apne aap bhar jayega (aap dono ko alag-alag bhi edit kar sakte hain).</div>' +
       '</div>';
@@ -3254,7 +3254,7 @@
       const invNo = b.invoiceNo || ('SS-INV-' + String(b.id || '').slice(-4).toUpperCase());
 
       openModal('Collect Pending Due — ' + p.name, '' +
-        '<form onsubmit="saveCollectBillDue(event, '' + esc(b.id) + '', '' + esc(returnToPatientId || '') + '')" class="form-grid">' +
+        '<form onsubmit="saveCollectBillDue(event, \'' + esc(b.id) + '\', \'' + esc(returnToPatientId || '') + '\')" class="form-grid">' +
           '<div class="field col-span-2"><div class="item-meta">Invoice: <strong>' + esc(invNo) + '</strong> (' + esc(fmtDate(b.date)) + ') • Pending Due: <strong style="color:var(--red-600)">' + fmtRs(due) + '</strong></div></div>' +
           '<div class="field"><label>Amount Collected (₹) *</label><input id="cb-amt" class="input" type="number" min="1" max="' + due + '" required value="' + due + '" oninput="var box=document.getElementById(\'cb-split-box\');if(box)box.dataset.targetPaid=this.value;" /></div>' +
           '<div class="field"><label>Payment Mode *</label><select id="cb-mode" class="select" onchange="onPaymentModeChange(\'cb\', \'cb-amt\', \'cb-amt\')"><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Cash + UPI">Cash + UPI</option><option value="Card">Card</option></select></div>' +
