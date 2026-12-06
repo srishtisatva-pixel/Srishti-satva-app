@@ -1413,13 +1413,19 @@
         const statusNote = (isStartToday && isPaidToday)
           ? 'Enrolled &amp; Started Today'
           : (isPaidToday ? ('Enrolled Today • Therapy Start: ' + fmtDate(pk.startDate)) : 'Therapy Start Today');
+        const mFee = Number(pk.medicineFee || 0);
+        const tFee = pk.therapyFee != null ? Number(pk.therapyFee) : Math.max(0, Number(pk.totalFee || 0) - mFee);
+        const pkgSplitText = mFee > 0
+          ? ('Panchakarma: ' + fmtRs(tFee) + ' + Medicine: ' + fmtRs(mFee) + ' = Package: ' + fmtRs(pk.totalFee || 0))
+          : ('Package: ' + fmtRs(pk.totalFee || 0));
         detailsHtml.push(
           '<div style="margin-top:5px;padding:6px 9px;background:#fff7ed;border:1px solid #fed7aa;border-radius:8px;font-size:12px;color:#9a3412">' +
             '🌿 <strong>Panchakarma Enrolled:</strong> ' + esc(pk.program || 'Custom Therapy') +
             ' (' + esc(pk.therapy || '-') + ' • ' + Number(pk.completedDays || 0) + '/' + Number(pk.totalDays || 1) + ' Sessions)' +
             ' • <span style="font-weight:700">' + statusNote + '</span>' +
-            ' • Package: ' + fmtRs(pk.totalFee || 0) + ' | Paid Total: ' + fmtRs(pk.paidFee || 0) +
+            ' • ' + pkgSplitText + ' | Paid Total: ' + fmtRs(pk.paidFee || 0) +
             (pkDue > 0 ? (' | <strong style="color:#dc2626">Package Due: ' + fmtRs(pkDue) + '</strong>') : ' | <strong style="color:#15803d">Paid ✓</strong>') +
+            (pk.internalMedicines ? ('<div style="margin-top:4px;font-size:11px;color:#78350f">💊 <strong>Package Medicines:</strong> ' + esc(pk.internalMedicines) + '</div>') : '') +
           '</div>'
         );
       });
@@ -1807,14 +1813,18 @@
 
         '<div class="section-title" style="font-size:14px;margin-bottom:8px">🌿 Panchakarma (' + pks.length + ')</div>' +
         '<div class="item-list">' +
-          (pks.map(pk =>
-            '<div class="item-row">' +
+          (pks.map(pk => {
+            const mFee = Number(pk.medicineFee || 0);
+            const tFee = pk.therapyFee != null ? Number(pk.therapyFee) : Math.max(0, Number(pk.totalFee || 0) - mFee);
+            return '<div class="item-row">' +
               '<div class="item-main">' +
                 '<div class="item-title" style="font-size:13px">' + esc(pk.program || pk.therapy) + ' (' + Number(pk.completedDays || 0) + '/' + Number(pk.totalDays || 1) + ' Days)</div>' +
                 '<div class="item-meta">Start: ' + esc(fmtDate(pk.startDate)) + ' • ' + esc(pk.therapy) + '</div>' +
+                (mFee > 0 ? '<div class="item-meta">Panchakarma: <strong>' + fmtRs(tFee) + '</strong> + Medicine: <strong>' + fmtRs(mFee) + '</strong> = Total: <strong>' + fmtRs(pk.totalFee || 0) + '</strong></div>' : '') +
+                (pk.internalMedicines ? '<div style="margin-top:4px;font-size:11px;color:#92400e">💊 <strong>Package Medicines:</strong> ' + esc(pk.internalMedicines) + '</div>' : '') +
               '</div>' +
-            '</div>'
-          ).join('') || '<p class="section-sub">No Panchakarma sessions.</p>') +
+            '</div>';
+          }).join('') || '<p class="section-sub">No Panchakarma sessions.</p>') +
         '</div>'
       );
     }
@@ -2109,12 +2119,18 @@
               const dispPreview = dispBills.slice(0, 2).map(b =>
                 esc(fmtDate(b.date)) + ': ' + esc(b.internalMedicines || getPublicBillLabel(b)) + ' (' + fmtRs(b.total) + ')'
               ).join(' | ');
+              const mFee = Number(pk.medicineFee || 0);
+              const tFee = pk.therapyFee != null ? Number(pk.therapyFee) : Math.max(0, Number(pk.totalFee || 0) - mFee);
+              const feeBreakdownHtml = mFee > 0
+                ? ('Panchakarma: <strong>' + fmtRs(tFee) + '</strong> + Medicine: <strong>' + fmtRs(mFee) + '</strong> = Total: <strong>' + fmtRs(pk.totalFee || 0) + '</strong>')
+                : ('Total: <strong>' + fmtRs(pk.totalFee || 0) + '</strong>');
               return '<div class="item-row">' +
                 '<div class="item-main">' +
                   '<div class="item-title">' + esc(p.name) + ' <span class="badge ' + (done >= total ? 'badge-green' : 'badge-amber') + '">' + done + ' / ' + total + ' Sessions</span> ' + (due > 0 ? '<span class="badge badge-red">Due ' + fmtRs(due) + '</span>' : '<span class="badge badge-green">Paid</span>') + (pk.mode ? ' <span class="badge badge-amber">' + esc(formatBillModeDisplay({ paid: pk.paidFee, mode: pk.mode, cashPaid: pk.cashPaid, onlinePaid: pk.onlinePaid })) + '</span>' : '') + '</div>' +
                   '<div class="item-meta"><strong>' + esc(pk.program || 'Custom Therapy') + '</strong> • Therapies: ' + esc(pk.therapy || '-') + '</div>' +
-                  '<div class="item-meta">📅 Therapy Start: ' + esc(fmtDate(pk.startDate)) + (pk.paymentDate ? (' • 💰 Paid Date: <strong>' + esc(fmtDate(pk.paymentDate)) + '</strong>') : '') + ' • Total: <strong>' + fmtRs(pk.totalFee || 0) + '</strong> • Paid: <strong>' + fmtRs(pk.paidFee || 0) + '</strong> • 👨‍⚕️ ' + esc(pk.doctor || DOCTORS[0]) + (pk.therapist ? (' • Therapist: ' + esc(pk.therapist)) : '') + '</div>' +
-                  (dispBills.length ? '<div style="margin-top:5px;padding:5px 8px;background:#fef9ec;border:1px solid #fde68a;border-radius:8px;font-size:11px;color:#92400e">💊 <strong>Dispensed (' + dispBills.length + '):</strong> ' + dispPreview + (dispBills.length > 2 ? ' ...' : '') + '</div>' : '') +
+                  '<div class="item-meta">📅 Therapy Start: ' + esc(fmtDate(pk.startDate)) + (pk.paymentDate ? (' • 💰 Paid Date: <strong>' + esc(fmtDate(pk.paymentDate)) + '</strong>') : '') + ' • ' + feeBreakdownHtml + ' • Paid: <strong>' + fmtRs(pk.paidFee || 0) + '</strong> • 👨‍⚕️ ' + esc(pk.doctor || DOCTORS[0]) + (pk.therapist ? (' • Therapist: ' + esc(pk.therapist)) : '') + '</div>' +
+                  (pk.internalMedicines ? '<div style="margin-top:5px;padding:5px 8px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;font-size:11px;color:#065f46">💊 <strong>Package Medicines:</strong> ' + esc(pk.internalMedicines) + '</div>' : '') +
+                  (dispBills.length ? '<div style="margin-top:5px;padding:5px 8px;background:#fef9ec;border:1px solid #fde68a;border-radius:8px;font-size:11px;color:#92400e">💊 <strong>Extra Dispensed (' + dispBills.length + '):</strong> ' + dispPreview + (dispBills.length > 2 ? ' ...' : '') + '</div>' : '') +
                   '<div class="progress-track"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
                 '</div>' +
                 '<div class="item-actions">' +
@@ -2160,6 +2176,90 @@
       openPkModal(null, null, null, patientId);
     }
 
+    let pkDispenseCart = [];
+    let editingPkOriginalCart = [];
+
+    function updatePkDispenseUnitLabel() {
+      const sel = document.getElementById('pk-med-select');
+      const lbl = document.getElementById('pk-med-qty-label');
+      if (!sel || !lbl) return;
+      const med = state.medicines.find(m => m.id === sel.value);
+      const unit = getMedUnit(med);
+      lbl.textContent = 'Dispense (' + unit + ')';
+    }
+
+    function addPkDispenseItem() {
+      const sel = document.getElementById('pk-med-select');
+      const qtyEl = document.getElementById('pk-med-qty');
+      if (!sel || !qtyEl) return;
+      const medId = sel.value;
+      const qty = Math.max(1, Number(qtyEl.value || 1));
+      const med = state.medicines.find(m => m.id === medId);
+      if (!med) return;
+      const unit = getMedUnit(med);
+      const ex = pkDispenseCart.find(c => c.medId === medId);
+      if (ex) ex.qty += qty;
+      else pkDispenseCart.push({ medId: med.id, name: med.name, qty: qty, unit: unit });
+      renderPkDispenseCart();
+    }
+
+    function removePkDispenseItem(idx) {
+      pkDispenseCart.splice(idx, 1);
+      renderPkDispenseCart();
+    }
+
+    function renderPkDispenseCart() {
+      const el = document.getElementById('pk-cart-list');
+      if (!el) return;
+      if (!pkDispenseCart.length) {
+        el.innerHTML = '<p class="section-sub" style="font-size:11px">Koi package medicine add nahi ki gayi hai (optional).</p>';
+        return;
+      }
+      el.innerHTML = pkDispenseCart.map((c, idx) =>
+        '<div class="item-row" style="padding:6px 10px;background:#fff">' +
+          '<div class="item-main"><div class="item-title" style="font-size:12px">💊 ' + esc(c.name) + ' — ' + esc(fmtMedStock(c.qty, c.unit || 'Qty')) + '</div></div>' +
+          '<button type="button" class="btn btn-danger btn-sm" onclick="removePkDispenseItem(' + idx + ')">✕</button>' +
+        '</div>'
+      ).join('');
+    }
+
+    function recalcPkPackageTotal(source) {
+      const tEl = document.getElementById('pk-therapy-fee');
+      const mEl = document.getElementById('pk-med-fee');
+      const totEl = document.getElementById('pk-fee');
+      const paidEl = document.getElementById('pk-paid');
+      const splitBox = document.getElementById('pk-split-box');
+      if (!tEl || !mEl || !totEl) return;
+
+      if (source === 'total') {
+        const tot = Math.max(0, Number(totEl.value || 0));
+        const mVal = Math.max(0, Number(mEl.value || 0));
+        if (tot >= mVal) {
+          tEl.value = String(tot - mVal);
+        } else {
+          tEl.value = '0';
+          mEl.value = String(tot);
+        }
+      } else {
+        const tVal = Math.max(0, Number(tEl.value || 0));
+        const mVal = Math.max(0, Number(mEl.value || 0));
+        totEl.value = String(tVal + mVal);
+      }
+
+      if (splitBox && paidEl) {
+        splitBox.dataset.targetPaid = paidEl.value || totEl.value || '0';
+      }
+    }
+
+    function setPkFullPaid() {
+      const totEl = document.getElementById('pk-fee');
+      const paidEl = document.getElementById('pk-paid');
+      const splitBox = document.getElementById('pk-split-box');
+      if (!totEl || !paidEl) return;
+      paidEl.value = totEl.value || '0';
+      if (splitBox) splitBox.dataset.targetPaid = paidEl.value;
+    }
+
     function openPkModal(editId, preProgId, preSessions, prePatientId) {
       const pk = editId ? state.panchakarma.find(x => x.id === editId) : null;
       const preProg = preProgId ? state.programs.find(x => x.id === preProgId) : null;
@@ -2173,7 +2273,26 @@
       ) : null;
       const selPayDate = pk ? (pk.paymentDate || (linkedBill && linkedBill.date <= todayISO() ? linkedBill.date : todayISO())) : todayISO();
 
-      openModal(pk ? 'Edit Panchakarma Session' : 'Schedule Panchakarma Patient', '' +
+      if (pk) {
+        if (Array.isArray(pk.dispensedMeds) && pk.dispensedMeds.length) {
+          pkDispenseCart = pk.dispensedMeds.map(c => Object.assign({}, c));
+        } else if (pk.internalMedicines) {
+          pkDispenseCart = parseInternalMedicinesToCart(pk.internalMedicines);
+        } else {
+          pkDispenseCart = [];
+        }
+        editingPkOriginalCart = pkDispenseCart.map(c => Object.assign({}, c));
+      } else {
+        pkDispenseCart = [];
+        editingPkOriginalCart = [];
+      }
+
+      const selMedFee = pk ? Number(pk.medicineFee || 0) : 0;
+      const selTherapyFee = pk ? (pk.therapyFee != null ? Number(pk.therapyFee) : Math.max(0, Number(pk.totalFee || 0) - selMedFee)) : 0;
+      const selTotalFee = pk ? Number(pk.totalFee || (selTherapyFee + selMedFee)) : 0;
+      const firstMedUnit = state.medicines.length ? getMedUnit(state.medicines[0]) : 'Qty';
+
+      openModal(pk ? 'Edit Panchakarma & Package' : 'Schedule Panchakarma & Package', '' +
         '<form onsubmit="savePk(event, \'' + esc(editId || '') + '\')" class="form-grid">' +
           '<div class="field col-span-2"><label>Select Patient *</label><select id="pk-pat" class="select" required>' + patientOptionsHtml(pk ? pk.patientId : (prePatientId || '')) + '</select></div>' +
           '<div class="field col-span-2">' +
@@ -2204,19 +2323,36 @@
           '<div class="field"><label>Therapy Start Date</label><input id="pk-start" class="input" type="date" value="' + esc(pk ? pk.startDate : todayISO()) + '" /></div>' +
           '<div class="field"><label>Doctor</label><select id="pk-doc" class="select">' + doctorOptionsHtml(pk ? pk.doctor : DOCTORS[0]) + '</select></div>' +
           '<div class="field"><label>Therapist Name</label><input id="pk-therapist" class="input" value="' + esc(pk ? pk.therapist : '') + '" placeholder="Therapist name" /></div>' +
-          '<div class="field"><label>Total Package Fee (₹)</label><input id="pk-fee" class="input" type="number" min="0" value="' + esc(pk ? pk.totalFee : 0) + '" /></div>' +
-          '<div class="field"><label>Paid Now (₹)</label><input id="pk-paid" class="input" type="number" min="0" value="' + esc(pk ? pk.paidFee : 0) + '" oninput="var b=document.getElementById(\'pk-split-box\');if(b)b.dataset.targetPaid=this.value;" /></div>' +
+
+          '<div class="col-span-2 form-grid" style="background:#fef9ec;padding:10px 12px;border-radius:10px;border:1px solid #fde68a">' +
+            '<div class="col-span-2" style="font-size:12px;font-weight:800;color:#92400e">💊 Package Medicine Dispensing (Optional — Stock apne aap minus hoga)</div>' +
+            '<div class="field"><label>Select Medicine</label><select id="pk-med-select" class="select" onchange="updatePkDispenseUnitLabel()">' +
+              state.medicines.map(m => '<option value="' + esc(m.id) + '">' + esc(m.name) + ' (' + esc(fmtMedStock(m.stock, getMedUnit(m))) + ')</option>').join('') +
+            '</select></div>' +
+            '<div class="field">' +
+              '<label id="pk-med-qty-label">Dispense (' + esc(firstMedUnit) + ')</label>' +
+              '<div style="display:flex;gap:6px"><input id="pk-med-qty" class="input" type="number" min="1" value="60" /><button type="button" class="btn btn-amber" onclick="addPkDispenseItem()">+ Add</button></div>' +
+              '<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:5px">' +
+                '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'pk-med-qty\').value=30">30</button>' +
+                '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'pk-med-qty\').value=60">60</button>' +
+                '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'pk-med-qty\').value=80">80</button>' +
+                '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'pk-med-qty\').value=100">100</button>' +
+                '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'pk-med-qty\').value=200">200</button>' +
+              '</div>' +
+            '</div>' +
+            '<div id="pk-cart-list" class="col-span-2 item-list"></div>' +
+          '</div>' +
+
+          '<div class="field"><label>🌿 Panchakarma Fee (₹)</label><input id="pk-therapy-fee" class="input" type="number" min="0" value="' + esc(selTherapyFee) + '" oninput="recalcPkPackageTotal(\'therapy\')" /></div>' +
+          '<div class="field"><label>💊 Medicine Amount (₹)</label><input id="pk-med-fee" class="input" type="number" min="0" value="' + esc(selMedFee) + '" oninput="recalcPkPackageTotal(\'med\')" /></div>' +
+          '<div class="field"><label>💰 Total Package Fee (₹)</label><input id="pk-fee" class="input" type="number" min="0" value="' + esc(selTotalFee) + '" oninput="recalcPkPackageTotal(\'total\')" style="font-weight:800" /></div>' +
+          '<div class="field">' +
+            '<label>Paid Now (₹) <button type="button" class="btn btn-soft btn-sm" style="padding:2px 6px;font-size:10px;margin-left:4px" onclick="setPkFullPaid()">Full Paid</button></label>' +
+            '<input id="pk-paid" class="input" type="number" min="0" value="' + esc(pk ? pk.paidFee : 0) + '" oninput="var b=document.getElementById(\'pk-split-box\');if(b)b.dataset.targetPaid=this.value;" />' +
+          '</div>' +
           '<div class="field"><label>Payment Mode (Cash / UPI / Card)</label><select id="pk-mode" class="select" onchange="onPaymentModeChange(\'pk\', \'pk-fee\', \'pk-paid\')">' +
             ['Cash', 'UPI', 'Cash + UPI', 'Card', 'Unpaid'].map(md => '<option value="' + md + '" ' + (selMode === md ? 'selected' : '') + '>' + md + '</option>').join('') +
           '</select></div>' +
-          renderSplitPayBoxHtml(
-            'pk',
-            isSplitMode(selMode),
-            pk ? getBillCashPaid({ paid: pk.paidFee, mode: pk.mode, cashPaid: pk.cashPaid, onlinePaid: pk.onlinePaid }) : 0,
-            pk ? getBillOnlinePaid({ paid: pk.paidFee, mode: pk.mode, cashPaid: pk.cashPaid, onlinePaid: pk.onlinePaid }) : 0,
-            'pk-fee',
-            'pk-paid'
-          ) +
           '<div class="field">' +
             '<label>Payment Date (Collection Date) *</label>' +
             '<input id="pk-pay-date" class="input" type="date" required value="' + esc(selPayDate) + '" />' +
@@ -2225,13 +2361,22 @@
               '<button type="button" class="btn btn-outline btn-sm" onclick="document.getElementById(\'pk-pay-date\').value=yesterdayISO()">Yesterday</button>' +
             '</div>' +
           '</div>' +
+          renderSplitPayBoxHtml(
+            'pk',
+            isSplitMode(selMode),
+            pk ? getBillCashPaid({ paid: pk.paidFee, mode: pk.mode, cashPaid: pk.cashPaid, onlinePaid: pk.onlinePaid }) : 0,
+            pk ? getBillOnlinePaid({ paid: pk.paidFee, mode: pk.mode, cashPaid: pk.cashPaid, onlinePaid: pk.onlinePaid }) : 0,
+            'pk-fee',
+            'pk-paid'
+          ) +
           '<div class="field col-span-2"><label>Notes</label><input id="pk-notes" class="input" value="' + esc(pk ? pk.notes : '') + '" placeholder="Optional clinical notes..." /></div>' +
           '<div class="col-span-2" style="display:flex;justify-content:flex-end;gap:8px">' +
             '<button type="button" class="btn btn-outline" onclick="closeModal()">Cancel</button>' +
-            '<button type="submit" class="btn btn-orange">' + (pk ? 'Update Session &amp; Bill' : 'Save &amp; Schedule') + '</button>' +
+            '<button type="submit" class="btn btn-orange">' + (pk ? 'Update Package &amp; Bill' : 'Save Package &amp; Schedule') + '</button>' +
           '</div>' +
         '</form>'
       );
+      renderPkDispenseCart();
     }
 
     function onPkProgramSelect(val) {
@@ -2278,7 +2423,13 @@
 
       const rawMode = document.getElementById('pk-mode') ? document.getElementById('pk-mode').value : 'Cash';
       const paymentDate = (document.getElementById('pk-pay-date') ? document.getElementById('pk-pay-date').value : '') || todayISO();
+      let therapyFee = Math.max(0, Number(document.getElementById('pk-therapy-fee') ? document.getElementById('pk-therapy-fee').value : 0));
+      let medicineFee = Math.max(0, Number(document.getElementById('pk-med-fee') ? document.getElementById('pk-med-fee').value : 0));
       let totalFee = Math.max(0, Number(document.getElementById('pk-fee').value || 0));
+      if (totalFee === 0 && (therapyFee + medicineFee) > 0) {
+        totalFee = therapyFee + medicineFee;
+      }
+
       const sp = computePaymentSplit(
         rawMode,
         document.getElementById('pk-paid').value || 0,
@@ -2287,6 +2438,16 @@
       );
       const paidFee = sp.paid;
       if (paidFee > totalFee) totalFee = paidFee;
+
+      if (therapyFee + medicineFee !== totalFee) {
+        medicineFee = Math.min(totalFee, medicineFee);
+        therapyFee = Math.max(0, totalFee - medicineFee);
+      }
+
+      const internalMedicinesStr = pkDispenseCart.length
+        ? pkDispenseCart.map(c => c.name + ' (' + fmtMedStock(c.qty, c.unit || 'Qty') + ')').join(', ')
+        : '';
+      const dispensedMedsCopy = pkDispenseCart.map(c => ({ medId: c.medId, name: c.name, qty: c.qty, unit: c.unit || 'Qty' }));
 
       const data = {
         patientId: pid,
@@ -2297,17 +2458,38 @@
         totalDays: totalDays,
         doctor: document.getElementById('pk-doc').value || DOCTORS[0],
         therapist: document.getElementById('pk-therapist').value.trim(),
+        therapyFee: therapyFee,
+        medicineFee: medicineFee,
         totalFee: totalFee,
         paidFee: paidFee,
         cashPaid: sp.cashPaid,
         onlinePaid: sp.onlinePaid,
         mode: sp.mode,
+        dispensedMeds: dispensedMedsCopy,
+        internalMedicines: internalMedicinesStr,
         notes: document.getElementById('pk-notes').value.trim()
       };
 
-      const itemLabel = data.program + ' — ' + data.therapy + ' (' + totalDays + ' Sessions, Start: ' + fmtDate(data.startDate) + ')';
+      const medSuffix = (medicineFee > 0 || dispensedMedsCopy.length > 0)
+        ? (' + Ayurvedic Medicines' + (medicineFee > 0 ? (' [Panchakarma: ' + fmtRs(therapyFee) + ' + Medicine: ' + fmtRs(medicineFee) + ']') : ''))
+        : '';
+      const itemLabel = data.program + ' — ' + data.therapy + ' (' + totalDays + ' Sessions, Start: ' + fmtDate(data.startDate) + ')' + medSuffix;
 
       if (editId) {
+        // Adjust stock cleanly only if package medicines changed
+        const oldSig = JSON.stringify(editingPkOriginalCart.map(c => [c.medId || c.name, c.qty]));
+        const newSig = JSON.stringify(pkDispenseCart.map(c => [c.medId || c.name, c.qty]));
+        if (oldSig !== newSig) {
+          editingPkOriginalCart.forEach(c => {
+            const med = state.medicines.find(m => (c.medId && m.id === c.medId) || String(m.name || '').trim().toLowerCase() === String(c.name || '').trim().toLowerCase());
+            if (med) med.stock = Number(med.stock || 0) + Number(c.qty || 0);
+          });
+          pkDispenseCart.forEach(c => {
+            const med = state.medicines.find(m => (c.medId && m.id === c.medId) || String(m.name || '').trim().toLowerCase() === String(c.name || '').trim().toLowerCase());
+            if (med) med.stock = Math.max(0, Number(med.stock || 0) - Number(c.qty || 0));
+          });
+        }
+
         const ex = state.panchakarma.find(x => x.id === editId);
         const oldStartDate = ex ? ex.startDate : data.startDate;
         const oldPayDate = ex ? (ex.paymentDate || ex.startDate) : data.paymentDate;
@@ -2324,6 +2506,10 @@
           linked.patientId = pid;
           linked.date = data.paymentDate;
           linked.items = itemLabel;
+          linked.therapyFee = therapyFee;
+          linked.medicineFee = medicineFee;
+          linked.internalMedicines = internalMedicinesStr;
+          linked.cartItems = dispensedMedsCopy;
           linked.total = Math.max(0, totalFee - otherPaid);
           linked.paid = Math.min(linked.total, Math.max(0, paidFee - otherPaid));
           linked.cashPaid = Math.max(0, sp.cashPaid - otherCash);
@@ -2338,6 +2524,10 @@
             date: data.paymentDate,
             type: 'Panchakarma',
             items: itemLabel,
+            therapyFee: therapyFee,
+            medicineFee: medicineFee,
+            internalMedicines: internalMedicinesStr,
+            cartItems: dispensedMedsCopy,
             total: totalFee,
             paid: paidFee,
             cashPaid: sp.cashPaid,
@@ -2345,8 +2535,13 @@
             mode: data.mode
           });
         }
-        showToast('Panchakarma & ' + fmtDate(data.paymentDate) + ' Collection updated!');
+        showToast('Panchakarma Package & Stock updated!');
       } else {
+        pkDispenseCart.forEach(c => {
+          const med = state.medicines.find(m => m.id === c.medId);
+          if (med) med.stock = Math.max(0, Number(med.stock || 0) - c.qty);
+        });
+
         const newPkId = uid('pk');
         state.panchakarma.unshift(Object.assign({ id: newPkId, completedDays: 0 }, data));
         if (totalFee > 0 || paidFee > 0) {
@@ -2358,6 +2553,10 @@
             date: data.paymentDate,
             type: 'Panchakarma',
             items: itemLabel,
+            therapyFee: therapyFee,
+            medicineFee: medicineFee,
+            internalMedicines: internalMedicinesStr,
+            cartItems: dispensedMedsCopy,
             total: totalFee,
             paid: paidFee,
             cashPaid: sp.cashPaid,
@@ -2365,7 +2564,7 @@
             mode: data.mode
           });
         }
-        showToast('Panchakarma scheduled & ' + fmtDate(data.paymentDate) + ' Collection mein add ho gaya!');
+        showToast('Panchakarma Package saved & stock updated!');
       }
 
       saveState(); closeModal(); renderApp();
@@ -3335,6 +3534,10 @@
       if (!b) return;
       if (b.type === 'Dispensing') {
         openDispenseModal(b.patientId, b.id);
+        return;
+      }
+      if (b.type === 'Panchakarma' && b.pkId && state.panchakarma.some(x => x.id === b.pkId)) {
+        openPkModal(b.pkId);
         return;
       }
       openModal('✏️ Edit Bill / Date — ' + (b.invoiceNo || ''), '' +
