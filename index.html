@@ -1267,14 +1267,14 @@
         const lastV = visits[0];
         return '<div class="item-row">' +
           '<div class="item-main">' +
-            '<div class="item-title">' + esc(p.name) + ' <span class="badge badge-green">' + esc(p.code || 'SS') + '</span></div>' +
+            '<div class="item-title" style="cursor:pointer" onclick="openPatientProfile(\'' + esc(p.id) + '\')">' + esc(p.name) + ' <span class="badge badge-green">' + esc(p.code || 'SS') + '</span> <span style="font-size:11px;font-weight:700;color:var(--forest-700)">(Tap for History →)</span></div>' +
             '<div class="item-meta">📞 ' + esc(p.phone || '-') + ' • ' + esc(p.age ? (p.age + ' yrs') : '-') + ' / ' + esc(p.gender || '-') + (p.address ? (' • 📍 ' + esc(p.address)) : '') + '</div>' +
             (lastV ? '<div class="item-meta">Last OPD: ' + esc(fmtDate(lastV.date)) + ' (' + esc(lastV.doctor) + ') — ' + esc(lastV.diagnosis || lastV.complaints || '') + '</div>' : '') +
           '</div>' +
           '<div class="item-actions">' +
             '<button type="button" class="btn btn-primary btn-sm" onclick="openOpdModal(\'' + esc(p.id) + '\')">+ OPD</button>' +
             '<button type="button" class="btn btn-amber btn-sm" onclick="openDispenseModal(\'' + esc(p.id) + '\')">Dispense</button>' +
-            '<button type="button" class="btn btn-soft btn-sm" onclick="openPatientProfile(\'' + esc(p.id) + '\')">History (' + visits.length + ')</button>' +
+            '<button type="button" class="btn btn-soft btn-sm" onclick="openPatientProfile(\'' + esc(p.id) + '\')">📋 History (' + visits.length + ')</button>' +
             '<button type="button" class="btn btn-outline btn-sm" onclick="openPatientModal(\'' + esc(p.id) + '\')">Edit</button>' +
             '<button type="button" class="btn btn-danger btn-sm" onclick="deletePatient(\'' + esc(p.id) + '\')">✕</button>' +
           '</div>' +
@@ -1756,77 +1756,376 @@
       markBillPaid(billId, patientId);
     }
 
-    function openPatientProfile(patientId) {
+    let profileMonthFilter = 'all';
+    let profileMonthOrder = 'asc'; // 'asc' = Month 1 -> Latest, 'desc' = Latest -> Month 1
+
+    function buildPatientMonthlyData(patientId) {
       const p = getPatient(patientId);
       const visits = state.visits.filter(v => v.patientId === patientId);
       const pks = state.panchakarma.filter(pk => pk.patientId === patientId);
       const bills = state.bills.filter(b => b.patientId === patientId);
+      const fus = state.followUps.filter(f => f.patientId === patientId);
+
+      const monthSet = new Set();
+      visits.forEach(v => { if (v.date && String(v.date).length >= 7) monthSet.add(String(v.date).slice(0, 7)); });
+      pks.forEach(pk => {
+        if (pk.startDate && String(pk.startDate).length >= 7) monthSet.add(String(pk.startDate).slice(0, 7));
+        if (pk.paymentDate && String(pk.paymentDate).length >= 7) monthSet.add(String(pk.paymentDate).slice(0, 7));
+      });
+      bills.forEach(b => { if (b.date && String(b.date).length >= 7) monthSet.add(String(b.date).slice(0, 7)); });
+      fus.forEach(f => { if (f.date && String(f.date).length >= 7) monthSet.add(String(f.date).slice(0, 7)); });
+
+      const sortedYMs = Array.from(monthSet).sort((a, b) => a.localeCompare(b));
+
+      const months = sortedYMs.map((ym, idx) => {
+        const mVisits = visits
+          .filter(v => String(v.date || '').startsWith(ym))
+          .slice()
+          .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+
+        const mPks = pks
+          .filter(pk => String(pk.startDate || '').startsWith(ym) || String(pk.paymentDate || '').startsWith(ym))
+          .slice()
+          .sort((a, b) => String(a.startDate || a.paymentDate || '').localeCompare(String(b.startDate || b.paymentDate || '')));
+
+        const mBills = bills
+          .filter(b => String(b.date || '').startsWith(ym))
+          .slice()
+          .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+
+        const mFus = fus
+          .filter(f => String(f.date || '').startsWith(ym))
+          .slice()
+          .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+
+        const medEntries = [];
+        const medTotalsMap = {};
+
+        function recordMedItems(itemsArr, rawStr, entryDate, sourceLabel, amountVal) {
+          let parsedList = Array.isArray(itemsArr) && itemsArr.length
+            ? itemsArr.map(c => ({ name: c.name, qty: Number(c.qty || 0), unit: c.unit || 'Qty' }))
+            : parseInternalMedicinesToCart(rawStr);
+
+          if (parsedList.length) {
+            parsedList.forEach(item => {
+              const key = String(item.name || '').trim().toLowerCase() + '__' + String(item.unit || 'Qty');
+              if (!medTotalsMap[key]) {
+                medTotalsMap[key] = { name: item.name, qty: 0, unit: item.unit || 'Qty' };
+              }
+              medTotalsMap[key].qty += Number(item.qty || 0);
+            });
+            medEntries.push({
+              date: entryDate,
+              source: sourceLabel,
+              itemsText: parsedList.map(c => c.name + ' (' + fmtMedStock(c.qty, c.unit || 'Qty') + ')').join(', '),
+              amount: Number(amountVal || 0)
+            });
+          } else if (rawStr) {
+            medEntries.push({
+              date: entryDate,
+              source: sourceLabel,
+              itemsText: String(rawStr),
+              amount: Number(amountVal || 0)
+            });
+          }
+        }
+
+        mBills.filter(b => b.type === 'Dispensing').forEach(b => {
+          recordMedItems(b.cartItems, b.internalMedicines || getPublicBillLabel(b), b.date, 'Medicine Dispensing', b.total);
+        });
+
+        mPks.forEach(pk => {
+          const pkMedDate = pk.paymentDate || pk.startDate || '';
+          if (String(pkMedDate).startsWith(ym) && (pk.internalMedicines || (Array.isArray(pk.dispensedMeds) && pk.dispensedMeds.length))) {
+            recordMedItems(pk.dispensedMeds, pk.internalMedicines, pkMedDate, 'Panchakarma Package (' + (pk.program || 'Therapy') + ')', pk.medicineFee || 0);
+          }
+        });
+
+        const monthBilled = mBills.reduce((s, b) => s + Number(b.total || 0), 0);
+        const monthPaid = mBills.reduce((s, b) => s + Number(b.paid || 0), 0);
+        const monthCash = mBills.reduce((s, b) => s + getBillCashPaid(b), 0);
+        const monthOnline = mBills.reduce((s, b) => s + getBillOnlinePaid(b), 0);
+        const monthDue = mBills.reduce((s, b) => s + Math.max(0, Number(b.total || 0) - Number(b.paid || 0)), 0);
+
+        return {
+          monthNo: idx + 1,
+          ym: ym,
+          label: fmtMonth(ym),
+          visits: mVisits,
+          pks: mPks,
+          bills: mBills,
+          followUps: mFus,
+          medEntries: medEntries,
+          medTotals: Object.values(medTotalsMap),
+          monthBilled: monthBilled,
+          monthPaid: monthPaid,
+          monthCash: monthCash,
+          monthOnline: monthOnline,
+          monthDue: monthDue
+        };
+      });
+
       const totalPaid = bills.reduce((s, b) => s + Number(b.paid || 0), 0);
+      const totalCash = bills.reduce((s, b) => s + getBillCashPaid(b), 0);
+      const totalOnline = bills.reduce((s, b) => s + getBillOnlinePaid(b), 0);
       const totalDue = bills.reduce((s, b) => s + Math.max(0, Number(b.total || 0) - Number(b.paid || 0)), 0);
 
-      openModal('Patient History — ' + p.name, '' +
-        '<div style="margin-bottom:12px;font-size:13px;background:var(--ivory-50);padding:10px 12px;border-radius:10px;border:1px solid var(--ivory-200)">' +
-          '<strong>ID:</strong> ' + esc(p.code || '-') + ' • <strong>Phone:</strong> ' + esc(p.phone || '-') + '<br>' +
-          '<strong>Age/Gender:</strong> ' + esc(p.age || '-') + ' / ' + esc(p.gender || '-') + (p.prakriti ? (' • <strong>Prakriti:</strong> ' + esc(p.prakriti)) : '') + '<br>' +
-          '<strong>Total Paid:</strong> <span style="color:var(--forest-700);font-weight:700">' + fmtRs(totalPaid) + '</span>' +
-          (totalDue > 0 ? (' • <strong>Pending Due:</strong> <span style="color:var(--red-600);font-weight:700">' + fmtRs(totalDue) + '</span>') : ' • <span style="color:var(--forest-700);font-weight:700">No Dues ✓</span>') +
-          '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">' +
+      return {
+        patient: p,
+        visits: visits,
+        pks: pks,
+        bills: bills,
+        months: months,
+        totalPaid: totalPaid,
+        totalCash: totalCash,
+        totalOnline: totalOnline,
+        totalDue: totalDue
+      };
+    }
+
+    function openPatientProfile(patientId, monthFilterOverride, orderOverride) {
+      if (monthFilterOverride !== undefined) profileMonthFilter = monthFilterOverride;
+      if (orderOverride !== undefined) profileMonthOrder = orderOverride;
+
+      const data = buildPatientMonthlyData(patientId);
+      const p = data.patient;
+      if (profileMonthFilter !== 'all' && !data.months.some(m => m.ym === profileMonthFilter)) {
+        profileMonthFilter = 'all';
+      }
+
+      const orderedMonths = profileMonthOrder === 'desc' ? data.months.slice().reverse() : data.months;
+      const visibleMonths = profileMonthFilter === 'all'
+        ? orderedMonths
+        : orderedMonths.filter(m => m.ym === profileMonthFilter);
+
+      const firstMonthText = data.months.length ? data.months[0].label : fmtDate(p.createdAt);
+
+      openModal('📋 Complete Case History — ' + p.name, '' +
+        '<div style="margin-bottom:12px;font-size:13px;background:var(--ivory-50);padding:11px 13px;border-radius:12px;border:1px solid var(--ivory-200)">' +
+          '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap">' +
+            '<div>' +
+              '<strong>ID:</strong> ' + esc(p.code || '-') + ' • <strong>Phone:</strong> ' + esc(p.phone || '-') + '<br>' +
+              '<strong>Age/Gender:</strong> ' + esc(p.age || '-') + ' / ' + esc(p.gender || '-') + (p.prakriti ? (' • <strong>Prakriti:</strong> ' + esc(p.prakriti)) : '') + '<br>' +
+              '<strong>Journey:</strong> ' + data.months.length + ' Month(s) (Since ' + esc(firstMonthText) + ') • <strong>OPD:</strong> ' + data.visits.length + ' • <strong>Panchakarma:</strong> ' + data.pks.length +
+            '</div>' +
+            '<div style="text-align:right">' +
+              '<div style="color:var(--forest-700);font-weight:800;font-size:14px">Total Paid: ' + fmtRs(data.totalPaid) + '</div>' +
+              '<div style="font-size:11px;color:var(--text-muted)">Cash: ' + fmtRs(data.totalCash) + ' • UPI: ' + fmtRs(data.totalOnline) + '</div>' +
+              (data.totalDue > 0
+                ? '<div style="color:var(--red-600);font-weight:800;font-size:12px">Pending Due: ' + fmtRs(data.totalDue) + '</div>'
+                : '<div style="color:var(--forest-700);font-weight:700;font-size:11px">All Dues Clear ✓</div>') +
+            '</div>' +
+          '</div>' +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:9px;padding-top:9px;border-top:1px dashed var(--ivory-300)">' +
             '<button type="button" class="btn btn-primary btn-sm" onclick="openOpdModal(\'' + esc(p.id) + '\')">+ New OPD</button>' +
-            '<button type="button" class="btn btn-amber btn-sm" onclick="openDispenseModal(\'' + esc(p.id) + '\')">💊 Dispense Medicine</button>' +
+            '<button type="button" class="btn btn-amber btn-sm" onclick="openDispenseModal(\'' + esc(p.id) + '\')">💊 Dispense</button>' +
+            '<button type="button" class="btn btn-orange btn-sm" onclick="openPkModalForPatient(\'' + esc(p.id) + '\')">🌿 Panch.</button>' +
+            '<button type="button" class="btn btn-soft btn-sm" onclick="printPatientFullHistory(\'' + esc(p.id) + '\')">🖨️ Print / PDF Full History</button>' +
+            '<button type="button" class="btn btn-outline btn-sm" onclick="exportPatientHistoryCsv(\'' + esc(p.id) + '\')">⬇️ Excel (.csv)</button>' +
           '</div>' +
         '</div>' +
 
-        '<div class="section-title" style="font-size:14px;margin-bottom:8px">🧾 Bills &amp; Receipts (' + bills.length + ')</div>' +
-        '<div class="item-list" style="margin-bottom:14px">' +
-          (bills.map(b => {
-            const due = Math.max(0, Number(b.total || 0) - Number(b.paid || 0));
-            const invNo = b.invoiceNo || ('SS-INV-' + String(b.id || '').slice(-4).toUpperCase());
-            const publicDesc = getPublicBillLabel(b);
-            return '<div class="item-row">' +
-              '<div class="item-main">' +
-                '<div class="item-title" style="font-size:13px">' + esc(invNo) + ' <span class="badge badge-amber">' + esc(b.type || 'Bill') + '</span> <span class="badge ' + (due > 0 ? 'badge-red' : 'badge-green') + '">' + (due > 0 ? 'Due ' + fmtRs(due) : 'Paid') + '</span></div>' +
-                '<div class="item-meta">📅 ' + esc(fmtDate(b.date)) + ' • ' + esc(publicDesc) + '</div>' +
-                '<div class="item-meta">Total: <strong>' + fmtRs(b.total) + '</strong> • Paid: ' + fmtRs(b.paid) + ' (' + esc(b.mode || 'Cash') + ')</div>' +
-                (b.internalMedicines ? '<div style="margin-top:5px;padding:6px 8px;background:#fef9ec;border:1px solid #fde68a;border-radius:8px;font-size:11px;color:#92400e">🔒 <strong>Dispensed Medicines (Doctor Only):</strong> ' + esc(b.internalMedicines) + '</div>' : '') +
-              '</div>' +
-              '<div class="item-actions">' +
-                (due > 0 ? '<button type="button" class="btn btn-amber btn-sm" onclick="markBillPaidFromProfile(\'' + esc(b.id) + '\', \'' + esc(p.id) + '\')">Collect ' + fmtRs(due) + '</button>' : '') +
-                '<button type="button" class="btn btn-outline btn-sm" onclick="openEditBillModal(\'' + esc(b.id) + '\')">✏️ Edit</button>' +
-                '<button type="button" class="btn btn-soft btn-sm" onclick="sendBillWhatsApp(\'' + esc(b.id) + '\')">📲 WhatsApp</button>' +
-                '<button type="button" class="btn btn-outline btn-sm" onclick="printBill(\'' + esc(b.id) + '\')">🧾 Receipt</button>' +
-              '</div>' +
-            '</div>';
-          }).join('') || '<p class="section-sub">No bills recorded yet.</p>') +
-        '</div>' +
+        (data.months.length ? (
+          '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:12px">' +
+            '<button type="button" class="btn btn-sm ' + (profileMonthFilter === 'all' ? 'btn-primary' : 'btn-outline') + '" onclick="openPatientProfile(\'' + esc(p.id) + '\', \'all\')">All Months (' + data.months.length + ')</button>' +
+            data.months.map(m =>
+              '<button type="button" class="btn btn-sm ' + (profileMonthFilter === m.ym ? 'btn-amber' : 'btn-outline') + '" onclick="openPatientProfile(\'' + esc(p.id) + '\', \'' + esc(m.ym) + '\')">M' + m.monthNo + ': ' + esc(m.label) + '</button>'
+            ).join('') +
+            '<button type="button" class="btn btn-outline btn-sm" style="margin-left:auto" onclick="openPatientProfile(\'' + esc(p.id) + '\', undefined, \'' + (profileMonthOrder === 'asc' ? 'desc' : 'asc') + '\')">' +
+              (profileMonthOrder === 'asc' ? '⬇️ Month 1 → Latest' : '⬆️ Latest → Month 1') +
+            '</button>' +
+          '</div>'
+        ) : '') +
 
-        '<div class="section-title" style="font-size:14px;margin-bottom:8px">🩺 OPD Visits (' + visits.length + ')</div>' +
-        '<div class="item-list" style="margin-bottom:14px">' +
-          (visits.map(v =>
-            '<div class="item-row">' +
-              '<div class="item-main">' +
-                '<div class="item-title" style="font-size:13px">' + esc(fmtDate(v.date)) + ' — ' + esc(v.doctor) + '</div>' +
-                '<div class="item-meta"><strong>Complaints:</strong> ' + esc(v.complaints || '-') + ' | <strong>Diagnosis:</strong> ' + esc(v.diagnosis || '-') + '</div>' +
+        (visibleMonths.map(m => {
+          const medSummaryBadges = m.medTotals.length
+            ? ('<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">' +
+                m.medTotals.map(mt =>
+                  '<span class="badge badge-amber">' + esc(mt.name) + ' — ' + esc(fmtMedStock(mt.qty, mt.unit)) + '</span>'
+                ).join('') +
+              '</div>')
+            : '';
+
+          return '<div style="margin-bottom:16px;border:1px solid var(--ivory-300);border-radius:12px;overflow:hidden;background:#fff">' +
+            '<div style="padding:10px 13px;background:var(--forest-900);color:#fff;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px">' +
+              '<div style="font-size:14px;font-weight:800">📅 Month ' + m.monthNo + ' — ' + esc(m.label) + '</div>' +
+              '<div style="display:flex;gap:6px;flex-wrap:wrap;font-size:11px">' +
+                '<span class="badge badge-green">Paid: ' + fmtRs(m.monthPaid) + ' (Cash: ' + fmtRs(m.monthCash) + ' • UPI: ' + fmtRs(m.monthOnline) + ')</span>' +
+                (m.monthDue > 0 ? '<span class="badge badge-red">Due: ' + fmtRs(m.monthDue) + '</span>' : '') +
+              '</div>' +
+            '</div>' +
+
+            '<div style="padding:12px;display:flex;flex-direction:column;gap:12px">' +
+              '<div>' +
+                '<div style="font-size:12px;font-weight:800;color:#9a3412;margin-bottom:6px">🌿 Panchakarma &amp; Procedures (' + m.pks.length + ')</div>' +
+                (m.pks.length ? (
+                  '<div class="item-list">' +
+                    m.pks.map(pk => {
+                      const mFee = Number(pk.medicineFee || 0);
+                      const tFee = pk.therapyFee != null ? Number(pk.therapyFee) : Math.max(0, Number(pk.totalFee || 0) - mFee);
+                      return '<div class="item-row" style="padding:8px 10px;background:#fff7ed;border-color:#fed7aa">' +
+                        '<div class="item-main">' +
+                          '<div class="item-title" style="font-size:13px">' + esc(pk.program || 'Custom Therapy') + ' <span class="badge badge-green">' + Number(pk.completedDays || 0) + '/' + Number(pk.totalDays || 1) + ' Sessions</span></div>' +
+                          '<div class="item-meta"><strong>Procedures:</strong> ' + esc(pk.therapy || '-') + '</div>' +
+                          '<div class="item-meta">📅 Start: ' + esc(fmtDate(pk.startDate)) + ' • 👨‍⚕️ ' + esc(pk.doctor || DOCTORS[0]) + (pk.therapist ? (' • Therapist: ' + esc(pk.therapist)) : '') + '</div>' +
+                          '<div class="item-meta">' + (mFee > 0 ? ('Panchakarma: <strong>' + fmtRs(tFee) + '</strong> + Medicine: <strong>' + fmtRs(mFee) + '</strong> = ') : '') + 'Package: <strong>' + fmtRs(pk.totalFee || 0) + '</strong> • Paid: <strong>' + fmtRs(pk.paidFee || 0) + '</strong></div>' +
+                        '</div>' +
+                        '<div class="item-actions"><button type="button" class="btn btn-outline btn-sm" onclick="openPkModal(\'' + esc(pk.id) + '\')">Edit</button></div>' +
+                      '</div>';
+                    }).join('') +
+                  '</div>'
+                ) : '<div class="section-sub" style="font-size:12px">Is mahine mein koi Panchakarma procedure nahi hua.</div>') +
+              '</div>' +
+
+              '<div>' +
+                '<div style="font-size:12px;font-weight:800;color:#92400e;margin-bottom:6px">💊 Medicines Given &amp; Quantity (' + m.medEntries.length + ' Dispensing)</div>' +
+                (m.medEntries.length ? (
+                  '<div style="padding:8px 10px;background:#fef9ec;border:1px solid #fde68a;border-radius:10px">' +
+                    m.medEntries.map(me =>
+                      '<div style="font-size:12px;color:#78350f;margin-bottom:4px">' +
+                        '• <strong>' + esc(fmtDate(me.date)) + '</strong> (' + esc(me.source) + '): <strong>' + esc(me.itemsText) + '</strong>' +
+                        (me.amount > 0 ? (' — <strong>' + fmtRs(me.amount) + '</strong>') : '') +
+                      '</div>'
+                    ).join('') +
+                    (m.medTotals.length ? (
+                      '<div style="margin-top:6px;padding-top:6px;border-top:1px dashed #fcd34d;font-size:11px;color:#92400e">' +
+                        '<strong>Month Total Medicine Quantity:</strong>' + medSummaryBadges +
+                      '</div>'
+                    ) : '') +
+                  '</div>'
+                ) : '<div class="section-sub" style="font-size:12px">Is mahine mein koi medicine dispense nahi hui.</div>') +
+              '</div>' +
+
+              '<div>' +
+                '<div style="font-size:12px;font-weight:800;color:var(--forest-900);margin-bottom:6px">🩺 OPD Visits &amp; Diagnosis (' + m.visits.length + ')</div>' +
+                (m.visits.length ? (
+                  '<div class="item-list">' +
+                    m.visits.map(v =>
+                      '<div class="item-row" style="padding:8px 10px">' +
+                        '<div class="item-main">' +
+                          '<div class="item-title" style="font-size:12px">' + esc(fmtDate(v.date)) + ' — ' + esc(v.doctor || DOCTORS[0]) + '</div>' +
+                          '<div class="item-meta"><strong>Complaints:</strong> ' + esc(v.complaints || '-') + ' • <strong>Diagnosis:</strong> ' + esc(v.diagnosis || '-') + '</div>' +
+                        '</div>' +
+                      '</div>'
+                    ).join('') +
+                  '</div>'
+                ) : '<div class="section-sub" style="font-size:12px">Is mahine mein koi OPD visit nahi hai.</div>') +
+              '</div>' +
+
+              '<div>' +
+                '<div style="font-size:12px;font-weight:800;color:var(--forest-800);margin-bottom:6px">🧾 Payments &amp; Receipts (' + m.bills.length + ')</div>' +
+                (m.bills.length ? (
+                  '<div class="item-list">' +
+                    m.bills.map(b => {
+                      const due = Math.max(0, Number(b.total || 0) - Number(b.paid || 0));
+                      const invNo = b.invoiceNo || ('SS-INV-' + String(b.id || '').slice(-4).toUpperCase());
+                      const publicDesc = getPublicBillLabel(b);
+                      return '<div class="item-row" style="padding:8px 10px">' +
+                        '<div class="item-main">' +
+                          '<div class="item-title" style="font-size:12px">' + esc(invNo) + ' <span class="badge badge-amber">' + esc(b.type || 'Bill') + '</span> <span class="badge ' + (due > 0 ? 'badge-red' : 'badge-green') + '">' + (due > 0 ? 'Due ' + fmtRs(due) : 'Paid') + '</span></div>' +
+                          '<div class="item-meta">📅 ' + esc(fmtDate(b.date)) + ' • ' + esc(publicDesc) + '</div>' +
+                          '<div class="item-meta">Total: <strong>' + fmtRs(b.total) + '</strong> • Paid: <strong>' + fmtRs(b.paid) + '</strong> (' + esc(formatBillModeDisplay(b)) + ')</div>' +
+                        '</div>' +
+                        '<div class="item-actions">' +
+                          (due > 0 ? '<button type="button" class="btn btn-amber btn-sm" onclick="markBillPaidFromProfile(\'' + esc(b.id) + '\', \'' + esc(p.id) + '\')">Collect ' + fmtRs(due) + '</button>' : '') +
+                          '<button type="button" class="btn btn-outline btn-sm" onclick="openEditBillModal(\'' + esc(b.id) + '\')">✏️ Edit</button>' +
+                          '<button type="button" class="btn btn-soft btn-sm" onclick="sendBillWhatsApp(\'' + esc(b.id) + '\')">📲 WhatsApp</button>' +
+                          '<button type="button" class="btn btn-outline btn-sm" onclick="printBill(\'' + esc(b.id) + '\')">🧾 Receipt</button>' +
+                        '</div>' +
+                      '</div>';
+                    }).join('') +
+                  '</div>'
+                ) : '<div class="section-sub" style="font-size:12px">Is mahine mein koi payment bill nahi hai.</div>') +
+              '</div>' +
+            '</div>' +
+          '</div>';
+        }).join('') || '<p class="section-sub">Is patient ka abhi tak koi visit, procedure ya medicine record nahi hai.</p>')
+      );
+    }
+
+    function printPatientFullHistory(patientId) {
+      const data = buildPatientMonthlyData(patientId);
+      const p = data.patient;
+      const htmlReport =
+        '<div style="font-family:sans-serif;max-width:760px;margin:0 auto;color:#15251d">' +
+          '<div style="border-bottom:2px solid #0d3322;padding-bottom:10px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px">' +
+            '<div>' +
+              '<h2 style="margin:0;color:#0d3322;font-size:19px">🌿 Srishti Satva Clinic — Patient Case History</h2>' +
+              '<div style="font-size:11px;color:#555;margin-top:2px">Ayurved &amp; Panchakarma Center • R-710, Mahalakshmi Nagar, Indore • Ph: 8109673356</div>' +
+            '</div>' +
+            '<div style="text-align:right;font-size:12px">' +
+              '<strong>Printed:</strong> ' + esc(fmtDate(todayISO())) + '<br>' +
+              '<strong>Total Months:</strong> ' + data.months.length +
+            '</div>' +
+          '</div>' +
+          '<div style="background:#f8f5ee;border:1px solid #dcd2be;padding:10px 12px;border-radius:8px;font-size:12px;margin-bottom:14px;line-height:1.6">' +
+            '<strong>Patient:</strong> ' + esc(p.name) + ' (' + esc(p.code || '-') + ') • <strong>Phone:</strong> ' + esc(p.phone || '-') + ' • <strong>Age/Gender:</strong> ' + esc(p.age || '-') + '/' + esc(p.gender || '-') + (p.prakriti ? (' • <strong>Prakriti:</strong> ' + esc(p.prakriti)) : '') + '<br>' +
+            '<strong>Total Paid:</strong> ' + fmtRs(data.totalPaid) + ' (Cash: ' + fmtRs(data.totalCash) + ' • Online/UPI: ' + fmtRs(data.totalOnline) + ') • <strong>Pending Due:</strong> ' + fmtRs(data.totalDue) +
+          '</div>' +
+          data.months.map(m =>
+            '<div style="border:1px solid #cbd5e1;border-radius:8px;margin-bottom:12px;overflow:hidden;page-break-inside:avoid">' +
+              '<div style="background:#0d3322;color:#fff;padding:7px 11px;font-size:13px;font-weight:700;display:flex;justify-content:space-between">' +
+                '<span>Month ' + m.monthNo + ' — ' + esc(m.label) + '</span>' +
+                '<span>Paid: ' + fmtRs(m.monthPaid) + ' | Due: ' + fmtRs(m.monthDue) + '</span>' +
+              '</div>' +
+              '<div style="padding:9px 11px;font-size:12px;line-height:1.55">' +
+                '<div><strong>🌿 Procedures:</strong> ' + (m.pks.length ? m.pks.map(pk => esc((pk.program || 'Therapy') + ' (' + (pk.therapy || '-') + ', ' + Number(pk.completedDays || 0) + '/' + Number(pk.totalDays || 1) + ' Sessions)')).join('; ') : 'None') + '</div>' +
+                '<div style="margin-top:4px"><strong>💊 Medicines &amp; Qty:</strong> ' + (m.medEntries.length ? m.medEntries.map(me => esc(fmtDate(me.date) + ': ' + me.itemsText + (me.amount > 0 ? ' [' + fmtRs(me.amount) + ']' : ''))).join(' | ') : 'None') + '</div>' +
+                '<div style="margin-top:4px"><strong>🩺 OPD / Diagnosis:</strong> ' + (m.visits.length ? m.visits.map(v => esc(fmtDate(v.date) + ' (' + (v.diagnosis || v.complaints || 'Consultation') + ')')).join('; ') : 'None') + '</div>' +
+                '<div style="margin-top:4px"><strong>🧾 Payments:</strong> ' + (m.bills.length ? m.bills.map(b => esc((b.invoiceNo || '') + ' ' + fmtDate(b.date) + ': Paid ' + fmtRs(b.paid) + ' (' + formatBillModeDisplay(b) + ')')).join(' | ') : 'None') + '</div>' +
               '</div>' +
             '</div>'
-          ).join('') || '<p class="section-sub">No OPD visits yet.</p>') +
-        '</div>' +
+          ).join('') +
+        '</div>';
 
-        '<div class="section-title" style="font-size:14px;margin-bottom:8px">🌿 Panchakarma (' + pks.length + ')</div>' +
-        '<div class="item-list">' +
-          (pks.map(pk => {
-            const mFee = Number(pk.medicineFee || 0);
-            const tFee = pk.therapyFee != null ? Number(pk.therapyFee) : Math.max(0, Number(pk.totalFee || 0) - mFee);
-            return '<div class="item-row">' +
-              '<div class="item-main">' +
-                '<div class="item-title" style="font-size:13px">' + esc(pk.program || pk.therapy) + ' (' + Number(pk.completedDays || 0) + '/' + Number(pk.totalDays || 1) + ' Days)</div>' +
-                '<div class="item-meta">Start: ' + esc(fmtDate(pk.startDate)) + ' • ' + esc(pk.therapy) + '</div>' +
-                (mFee > 0 ? '<div class="item-meta">Panchakarma: <strong>' + fmtRs(tFee) + '</strong> + Medicine: <strong>' + fmtRs(mFee) + '</strong> = Total: <strong>' + fmtRs(pk.totalFee || 0) + '</strong></div>' : '') +
-                (pk.internalMedicines ? '<div style="margin-top:4px;font-size:11px;color:#92400e">💊 <strong>Package Medicines:</strong> ' + esc(pk.internalMedicines) + '</div>' : '') +
-              '</div>' +
-            '</div>';
-          }).join('') || '<p class="section-sub">No Panchakarma sessions.</p>') +
-        '</div>'
-      );
+      document.getElementById('print-area').innerHTML = htmlReport;
+      closeModal();
+      setTimeout(function() { window.print(); }, 150);
+    }
+
+    function exportPatientHistoryCsv(patientId) {
+      try {
+        const data = buildPatientMonthlyData(patientId);
+        const p = data.patient;
+        const csvEsc = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+        const rows = [];
+        rows.push(['Srishti Satva Clinic — Patient Complete Month-by-Month History']);
+        rows.push(['Patient Name', p.name, 'ID', p.code || '', 'Phone', p.phone || '']);
+        rows.push(['Total Paid (Rs)', data.totalPaid, 'Cash (Rs)', data.totalCash, 'UPI/Online (Rs)', data.totalOnline, 'Pending Due (Rs)', data.totalDue]);
+        rows.push([]);
+        rows.push(['Month No', 'Month', 'OPD Visits & Diagnosis', 'Panchakarma Procedures', 'Medicines & Quantity', 'Total Billed (Rs)', 'Paid (Rs)', 'Cash (Rs)', 'UPI/Online (Rs)', 'Due (Rs)']);
+
+        data.months.forEach(m => {
+          const opdStr = m.visits.map(v => fmtDate(v.date) + ': ' + (v.diagnosis || v.complaints || 'OPD')).join(' | ');
+          const pkStr = m.pks.map(pk => (pk.program || 'Therapy') + ' [' + (pk.therapy || '-') + ', ' + Number(pk.completedDays || 0) + '/' + Number(pk.totalDays || 1) + ' Sessions]').join(' | ');
+          const medStr = m.medEntries.map(me => fmtDate(me.date) + ': ' + me.itemsText).join(' | ');
+          rows.push([
+            'Month ' + m.monthNo,
+            m.label,
+            opdStr || '-',
+            pkStr || '-',
+            medStr || '-',
+            m.monthBilled,
+            m.monthPaid,
+            m.monthCash,
+            m.monthOnline,
+            m.monthDue
+          ]);
+        });
+
+        const csvContent = '\uFEFF' + rows.map(r => r.map(csvEsc).join(',')).join('\r\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        const safeName = String(p.name || 'Patient').replace(/[^a-zA-Z0-9_-]+/g, '-');
+        a.download = 'Srishti-Satva-History-' + safeName + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        showToast('Patient Month-by-Month Excel (.csv) downloaded!');
+      } catch (err) {
+        showToast('Export failed.', 'error');
+      }
     }
 
     // =========================================================================
